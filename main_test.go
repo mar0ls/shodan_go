@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	shodan "shodan/api"
+	shodan "github.com/mar0ls/shodan_go/api"
 )
 
 func TestParseSearchArgs(t *testing.T) {
@@ -1403,7 +1403,7 @@ func TestRunMyIP(t *testing.T) {
 			_, _ = fmt.Fprint(w, `"203.0.113.42"`)
 		})
 		var buf bytes.Buffer
-		err := runMyIP(context.Background(), c, &buf)
+		err := runMyIP(context.Background(), c, nil, &buf)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -1417,7 +1417,7 @@ func TestRunMyIP(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 		})
 		var buf bytes.Buffer
-		err := runMyIP(context.Background(), c, &buf)
+		err := runMyIP(context.Background(), c, nil, &buf)
 		if err == nil {
 			t.Fatal("expected error, got nil")
 		}
