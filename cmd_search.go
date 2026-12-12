@@ -10,7 +10,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -57,133 +56,20 @@ type searchOutput struct {
 // parseSearchArgs accepts flags in any order, then treats remaining tokens as query text.
 func parseSearchArgs(args []string) (searchOptions, error) {
 	opts := searchOptions{Page: 1, Format: formatText}
-	queryParts := make([]string, 0)
-
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-
-		switch {
-		case arg == "--all" || arg == "-all":
-			opts.All = true
-
-		case arg == "--fail-on-partial" || arg == "-fail-on-partial":
-			opts.FailOnPartial = true
-
-		case arg == "--no-header" || arg == "-no-header":
-			opts.NoHeader = true
-
-		case arg == "--fail-on-empty" || arg == "-fail-on-empty":
-			opts.FailOnEmpty = true
-
-		case arg == "--page" || arg == "-page":
-			val, err := nextFlagValue(args, &i, "--page")
-			if err != nil {
-				return opts, err
-			}
-			pageValue, err := strconv.Atoi(val)
-			if err != nil || pageValue < 1 {
-				return opts, fmt.Errorf("--page must be a number >= 1")
-			}
-			opts.Page = pageValue
-
-		case strings.HasPrefix(arg, "--page=") || strings.HasPrefix(arg, "-page="):
-			pageValue, err := strconv.Atoi(strings.TrimPrefix(strings.TrimPrefix(arg, "--page="), "-page="))
-			if err != nil || pageValue < 1 {
-				return opts, fmt.Errorf("--page must be a number >= 1")
-			}
-			opts.Page = pageValue
-
-		case arg == "--max-pages" || arg == "-max-pages":
-			val, err := nextFlagValue(args, &i, "--max-pages")
-			if err != nil {
-				return opts, err
-			}
-			maxPagesValue, err := strconv.Atoi(val)
-			if err != nil || maxPagesValue < 1 {
-				return opts, fmt.Errorf("--max-pages must be a number >= 1")
-			}
-			opts.MaxPages = maxPagesValue
-
-		case strings.HasPrefix(arg, "--max-pages=") || strings.HasPrefix(arg, "-max-pages="):
-			maxPagesValue, err := strconv.Atoi(strings.TrimPrefix(strings.TrimPrefix(arg, "--max-pages="), "-max-pages="))
-			if err != nil || maxPagesValue < 1 {
-				return opts, fmt.Errorf("--max-pages must be a number >= 1")
-			}
-			opts.MaxPages = maxPagesValue
-
-		case arg == "--format" || arg == "-format":
-			val, err := nextFlagValue(args, &i, "--format")
-			if err != nil {
-				return opts, err
-			}
-			format, err := normalizeFormat(val, formatText, formatJSON, formatNDJSON, formatTSV, formatCSV)
-			if err != nil {
-				return opts, err
-			}
-			opts.Format = format
-
-		case strings.HasPrefix(arg, "--format=") || strings.HasPrefix(arg, "-format="):
-			formatValue := strings.TrimPrefix(strings.TrimPrefix(arg, "--format="), "-format=")
-			format, err := normalizeFormat(formatValue, formatText, formatJSON, formatNDJSON, formatTSV, formatCSV)
-			if err != nil {
-				return opts, err
-			}
-			opts.Format = format
-
-		case arg == "--fields" || arg == "-fields":
-			val, err := nextFlagValue(args, &i, "--fields")
-			if err != nil {
-				return opts, err
-			}
-			fields, err := parseFieldsFlag(val, hostAllowedFields)
-			if err != nil {
-				return opts, err
-			}
-			opts.Fields = fields
-
-		case strings.HasPrefix(arg, "--fields=") || strings.HasPrefix(arg, "-fields="):
-			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--fields="), "-fields=")
-			fields, err := parseFieldsFlag(raw, hostAllowedFields)
-			if err != nil {
-				return opts, err
-			}
-			opts.Fields = fields
-
-		case arg == "--facets" || arg == "-facets":
-			val, err := nextFlagValue(args, &i, "--facets")
-			if err != nil {
-				return opts, err
-			}
-			parsed := splitFacetsFlag(val)
-			if len(parsed) == 0 {
-				return opts, fmt.Errorf("--facets value cannot be empty")
-			}
-			opts.Facets = append(opts.Facets, parsed...)
-
-		case strings.HasPrefix(arg, "--facets=") || strings.HasPrefix(arg, "-facets="):
-			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--facets="), "-facets=")
-			parsed := splitFacetsFlag(raw)
-			if len(parsed) == 0 {
-				return opts, fmt.Errorf("--facets value cannot be empty")
-			}
-			opts.Facets = append(opts.Facets, parsed...)
-
-		case arg == "--out" || arg == "-out":
-			val, err := nextFlagValue(args, &i, "--out")
-			if err != nil {
-				return opts, err
-			}
-			opts.Out = val
-
-		case strings.HasPrefix(arg, "--out=") || strings.HasPrefix(arg, "-out="):
-			opts.Out = strings.TrimPrefix(strings.TrimPrefix(arg, "--out="), "-out=")
-
-		case strings.HasPrefix(arg, "--") || (strings.HasPrefix(arg, "-") && len(arg) > 1):
-			return opts, fmt.Errorf("unknown flag: %s", arg)
-
-		default:
-			queryParts = append(queryParts, arg)
-		}
+	queryParts, err := parseFlags(args, flagSet{
+		"all":             switchFlag(&opts.All),
+		"fail-on-partial": switchFlag(&opts.FailOnPartial),
+		"fail-on-empty":   switchFlag(&opts.FailOnEmpty),
+		"no-header":       switchFlag(&opts.NoHeader),
+		"page":            intFlag(&opts.Page, "page", 1),
+		"max-pages":       intFlag(&opts.MaxPages, "max-pages", 1),
+		"format":          formatFlag(&opts.Format, formatText, formatJSON, formatNDJSON, formatTSV, formatCSV),
+		"fields":          fieldsFlag(&opts.Fields, hostAllowedFields),
+		"facets":          facetsFlag(&opts.Facets),
+		"out":             stringFlag(&opts.Out),
+	})
+	if err != nil {
+		return opts, err
 	}
 
 	opts.Query = strings.TrimSpace(strings.Join(queryParts, " "))

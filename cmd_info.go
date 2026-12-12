@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"strings"
 
 	shodan "github.com/mar0ls/shodan_go/api"
 )
@@ -15,44 +14,23 @@ type simpleFormatOptions struct {
 	Out    string
 }
 
+// parseFormatOutArgs parses --format and --out and returns the positional arguments.
+func parseFormatOutArgs(args []string) (simpleFormatOptions, []string, error) {
+	opts := simpleFormatOptions{Format: formatText}
+	positional, err := parseFlags(args, flagSet{
+		"format": formatFlag(&opts.Format, formatText, formatJSON),
+		"out":    stringFlag(&opts.Out),
+	})
+	return opts, positional, err
+}
+
 // parseSimpleFormatArgs parses --format and --out, rejecting positional arguments.
 func parseSimpleFormatArgs(cmdName string, args []string) (simpleFormatOptions, error) {
-	opts := simpleFormatOptions{Format: formatText}
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--format" || arg == "-format":
-			val, err := nextFlagValue(args, &i, "--format")
-			if err != nil {
-				return opts, err
-			}
-			f, err := normalizeFormat(val, formatText, formatJSON)
-			if err != nil {
-				return opts, err
-			}
-			opts.Format = f
-		case strings.HasPrefix(arg, "--format=") || strings.HasPrefix(arg, "-format="):
-			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--format="), "-format=")
-			f, err := normalizeFormat(raw, formatText, formatJSON)
-			if err != nil {
-				return opts, err
-			}
-			opts.Format = f
-		case arg == "--out" || arg == "-out":
-			val, err := nextFlagValue(args, &i, "--out")
-			if err != nil {
-				return opts, err
-			}
-			opts.Out = val
-		case strings.HasPrefix(arg, "--out=") || strings.HasPrefix(arg, "-out="):
-			opts.Out = strings.TrimPrefix(strings.TrimPrefix(arg, "--out="), "-out=")
-		case strings.HasPrefix(arg, "--") || (strings.HasPrefix(arg, "-") && len(arg) > 1):
-			return opts, fmt.Errorf("unknown flag: %s", arg)
-		default:
-			return opts, fmt.Errorf("unexpected argument for %s: %s", cmdName, arg)
-		}
+	opts, positional, err := parseFormatOutArgs(args)
+	if err == nil && len(positional) > 0 {
+		err = fmt.Errorf("unexpected argument for %s: %s", cmdName, positional[0])
 	}
-	return opts, nil
+	return opts, err
 }
 
 // runInfo displays Shodan API account plan, credits, and capabilities.

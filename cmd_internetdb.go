@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 
 	shodan "github.com/mar0ls/shodan_go/api"
@@ -28,99 +27,17 @@ type internetDBOptions struct {
 // parseInternetDBArgs parses flags and target IP(s) for the internetdb command.
 func parseInternetDBArgs(args []string) (internetDBOptions, error) {
 	opts := internetDBOptions{Format: formatText, Concurrency: defaultInternetDBConcurrency}
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--input" || arg == "-input":
-			val, err := nextFlagValue(args, &i, "--input")
-			if err != nil {
-				return opts, err
-			}
-			if opts.Input != "" {
-				return opts, fmt.Errorf("--input specified multiple times")
-			}
-			opts.Input = strings.TrimSpace(val)
-			if opts.Input == "" {
-				return opts, fmt.Errorf("--input value cannot be empty")
-			}
-		case strings.HasPrefix(arg, "--input=") || strings.HasPrefix(arg, "-input="):
-			if opts.Input != "" {
-				return opts, fmt.Errorf("--input specified multiple times")
-			}
-			opts.Input = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(arg, "--input="), "-input="))
-			if opts.Input == "" {
-				return opts, fmt.Errorf("--input value cannot be empty")
-			}
-		case arg == "--format" || arg == "-format":
-			val, err := nextFlagValue(args, &i, "--format")
-			if err != nil {
-				return opts, err
-			}
-			f, err := normalizeFormat(val, formatText, formatJSON, formatNDJSON, formatTSV, formatCSV)
-			if err != nil {
-				return opts, err
-			}
-			opts.Format = f
-		case strings.HasPrefix(arg, "--format=") || strings.HasPrefix(arg, "-format="):
-			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--format="), "-format=")
-			f, err := normalizeFormat(raw, formatText, formatJSON, formatNDJSON, formatTSV, formatCSV)
-			if err != nil {
-				return opts, err
-			}
-			opts.Format = f
-		case arg == "--fields" || arg == "-fields":
-			val, err := nextFlagValue(args, &i, "--fields")
-			if err != nil {
-				return opts, err
-			}
-			fields, err := parseFieldsFlag(val, internetDBAllowedFields)
-			if err != nil {
-				return opts, err
-			}
-			opts.Fields = fields
-		case strings.HasPrefix(arg, "--fields=") || strings.HasPrefix(arg, "-fields="):
-			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--fields="), "-fields=")
-			fields, err := parseFieldsFlag(raw, internetDBAllowedFields)
-			if err != nil {
-				return opts, err
-			}
-			opts.Fields = fields
-		case arg == "--no-header" || arg == "-no-header":
-			opts.NoHeader = true
-		case arg == "--concurrency" || arg == "-concurrency":
-			val, err := nextFlagValue(args, &i, "--concurrency")
-			if err != nil {
-				return opts, err
-			}
-			n, err := strconv.Atoi(val)
-			if err != nil || n < 1 {
-				return opts, fmt.Errorf("--concurrency must be a number >= 1")
-			}
-			opts.Concurrency = n
-		case strings.HasPrefix(arg, "--concurrency=") || strings.HasPrefix(arg, "-concurrency="):
-			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--concurrency="), "-concurrency=")
-			n, err := strconv.Atoi(raw)
-			if err != nil || n < 1 {
-				return opts, fmt.Errorf("--concurrency must be a number >= 1")
-			}
-			opts.Concurrency = n
-		case arg == "--out" || arg == "-out":
-			val, err := nextFlagValue(args, &i, "--out")
-			if err != nil {
-				return opts, err
-			}
-			opts.Out = val
-		case strings.HasPrefix(arg, "--out=") || strings.HasPrefix(arg, "-out="):
-			opts.Out = strings.TrimPrefix(strings.TrimPrefix(arg, "--out="), "-out=")
-		case arg == "--continue-on-error" || arg == "-continue-on-error":
-			opts.ContinueOnError = true
-		case strings.HasPrefix(arg, "--") || (strings.HasPrefix(arg, "-") && len(arg) > 1):
-			return opts, fmt.Errorf("unknown flag: %s", arg)
-		default:
-			opts.IPs = append(opts.IPs, arg)
-		}
-	}
-	return opts, nil
+	ips, err := parseFlags(args, flagSet{
+		"input":             inputFlag(&opts.Input),
+		"format":            formatFlag(&opts.Format, formatText, formatJSON, formatNDJSON, formatTSV, formatCSV),
+		"fields":            fieldsFlag(&opts.Fields, internetDBAllowedFields),
+		"no-header":         switchFlag(&opts.NoHeader),
+		"concurrency":       intFlag(&opts.Concurrency, "concurrency", 1),
+		"out":               stringFlag(&opts.Out),
+		"continue-on-error": switchFlag(&opts.ContinueOnError),
+	})
+	opts.IPs = ips
+	return opts, err
 }
 
 // runInternetDBWithIO queries Shodan InternetDB for one or more IPs without an API key.

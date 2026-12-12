@@ -174,6 +174,9 @@ Package shodan provides a small client for the Shodan API.
 | `parseSearchArgs()` | `cmd_search.go` | parseSearchArgs accepts flags in any order, then treats remaining tokens as query text. |
 | `fetchPageWithRetry()` | `cmd_search.go` | fetchPageWithRetry fetches a single search page, retrying transient failures up to maxRetries times. |
 | `runSearch()` | `cmd_search.go` | runSearch executes a paginated host search and optionally exports JSON. |
+| `flagDef` | `flags.go` | flagDef describes one command flag: a switch sets on, any other flag passes its value to set. |
+| `flagSet` | `flags.go` | flagSet maps flag names, without leading dashes, to their definitions. |
+| `parseFlags()` | `flags.go` | parseFlags applies the flags found anywhere in args and returns the positional |
 | `validateOutPath()` | `format.go` | validateOutPath rejects relative paths that climb above the current directory. |
 | `writeJSON()` | `format.go` | writeJSON encodes payload as indented JSON followed by a newline. |
 | `writeJSONFile()` | `format.go` | writeJSONFile validates path and writes payload as indented JSON with 0600 permissions. |
@@ -293,6 +296,20 @@ baseDelay is multiplied by the attempt number between retries; pass 0 to skip sl
 runSearch executes a paginated host search and optionally exports JSON.
 pagePause is the delay between page fetches in --all mode (pass 0 in tests).
 retryBase is the base delay for fetchPageWithRetry (pass 0 in tests).
+
+### `flagDef`
+
+flagDef describes one command flag: a switch sets on, any other flag passes its value to set.
+
+### `flagSet`
+
+flagSet maps flag names, without leading dashes, to their definitions.
+
+### `parseFlags()`
+
+parseFlags applies the flags found anywhere in args and returns the positional
+arguments. Flags take one or two dashes, and values may follow as "--name value"
+or "--name=value".
 
 ### `validateOutPath()`
 
@@ -638,15 +655,23 @@ ListScans returns the list of on-demand scans previously submitted by the accoun
 | `parseBatchLookupArgs()` | `cmd_dns.go` | parseBatchLookupArgs parses flags and targets shared by resolve and reverse. |
 | `formatHostText()` | `cmd_host.go` | formatHostText prints host lookup details in text form. |
 | `simpleFormatOptions` | `cmd_info.go` | simpleFormatOptions stores flags for commands that only take --format and --out. |
+| `parseFormatOutArgs()` | `cmd_info.go` | parseFormatOutArgs parses --format and --out and returns the positional arguments. |
 | `parseSimpleFormatArgs()` | `cmd_info.go` | parseSimpleFormatArgs parses --format and --out, rejecting positional arguments. |
 | `formatInternetDBText()` | `cmd_internetdb.go` | formatInternetDBText prints an InternetDB record in text form. |
 | `runScanSubmit()` | `cmd_scan.go` | runScanSubmit submits IPs or CIDR ranges for scanning (consumes scan credits). |
 | `runScanStatus()` | `cmd_scan.go` | runScanStatus prints the status of one scan by ID. |
 | `runScanList()` | `cmd_scan.go` | runScanList prints previously submitted scans. |
+| `switchFlag()` | `flags.go` | switchFlag sets target when the flag is present. |
+| `valueFlag()` | `flags.go` | valueFlag passes the flag value to set. |
+| `stringFlag()` | `flags.go` | stringFlag stores the value as given. |
+| `intFlag()` | `flags.go` | intFlag stores an integer that must be at least minimum. |
+| `formatFlag()` | `flags.go` | formatFlag stores an output format that must be one of allowed. |
+| `inputFlag()` | `flags.go` | inputFlag stores the --input source, which may be given only once. |
+| `fieldsFlag()` | `flags.go` | fieldsFlag stores a --fields column list validated against allowed. |
+| `facetsFlag()` | `flags.go` | facetsFlag appends comma-separated facets; the flag may be repeated. |
 | `normalizeFormat()` | `format.go` | normalizeFormat validates raw against the allowed output format list. |
 | `splitFacetsFlag()` | `format.go` | splitFacetsFlag splits a comma-separated facets argument into trimmed non-empty entries. |
 | `formatIntSlice()` | `format.go` | formatIntSlice joins integers with commas for tabular output. |
-| `nextFlagValue()` | `format.go` | nextFlagValue advances i and returns the argument value following a CLI flag. |
 | `dedupeValues()` | `format.go` | dedupeValues removes duplicate items while preserving first-seen order. |
 | `readInputValues()` | `format.go` | readInputValues reads newline-separated values from a file or stdin ("-"). |
 | `sanitizeText()` | `format.go` | sanitizeText makes remote data safe to print. Banner and DNS strings are chosen |
@@ -702,6 +727,10 @@ formatHostText prints host lookup details in text form.
 
 simpleFormatOptions stores flags for commands that only take --format and --out.
 
+### `parseFormatOutArgs()`
+
+parseFormatOutArgs parses --format and --out and returns the positional arguments.
+
 ### `parseSimpleFormatArgs()`
 
 parseSimpleFormatArgs parses --format and --out, rejecting positional arguments.
@@ -722,6 +751,38 @@ runScanStatus prints the status of one scan by ID.
 
 runScanList prints previously submitted scans.
 
+### `switchFlag()`
+
+switchFlag sets target when the flag is present.
+
+### `valueFlag()`
+
+valueFlag passes the flag value to set.
+
+### `stringFlag()`
+
+stringFlag stores the value as given.
+
+### `intFlag()`
+
+intFlag stores an integer that must be at least minimum.
+
+### `formatFlag()`
+
+formatFlag stores an output format that must be one of allowed.
+
+### `inputFlag()`
+
+inputFlag stores the --input source, which may be given only once.
+
+### `fieldsFlag()`
+
+fieldsFlag stores a --fields column list validated against allowed.
+
+### `facetsFlag()`
+
+facetsFlag appends comma-separated facets; the flag may be repeated.
+
 ### `normalizeFormat()`
 
 normalizeFormat validates raw against the allowed output format list.
@@ -733,10 +794,6 @@ splitFacetsFlag splits a comma-separated facets argument into trimmed non-empty 
 ### `formatIntSlice()`
 
 formatIntSlice joins integers with commas for tabular output.
-
-### `nextFlagValue()`
-
-nextFlagValue advances i and returns the argument value following a CLI flag.
 
 ### `dedupeValues()`
 

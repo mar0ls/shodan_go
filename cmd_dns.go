@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 
 	shodan "github.com/mar0ls/shodan_go/api"
@@ -22,60 +21,14 @@ type dnsOptions struct {
 // parseDNSArgs parses flags and domain argument for the dns command.
 func parseDNSArgs(args []string) (dnsOptions, error) {
 	opts := dnsOptions{Format: formatText}
-	positional := make([]string, 0, len(args))
-
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--all-records" || arg == "-all-records":
-			opts.AllRecords = true
-		case arg == "--max-pages" || arg == "-max-pages":
-			val, err := nextFlagValue(args, &i, "--max-pages")
-			if err != nil {
-				return opts, err
-			}
-			v, err := strconv.Atoi(val)
-			if err != nil || v < 1 {
-				return opts, fmt.Errorf("--max-pages must be a number >= 1")
-			}
-			opts.MaxPages = v
-		case strings.HasPrefix(arg, "--max-pages=") || strings.HasPrefix(arg, "-max-pages="):
-			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--max-pages="), "-max-pages=")
-			v, err := strconv.Atoi(raw)
-			if err != nil || v < 1 {
-				return opts, fmt.Errorf("--max-pages must be a number >= 1")
-			}
-			opts.MaxPages = v
-		case arg == "--format" || arg == "-format":
-			val, err := nextFlagValue(args, &i, "--format")
-			if err != nil {
-				return opts, err
-			}
-			f, err := normalizeFormat(val, formatText, formatJSON)
-			if err != nil {
-				return opts, err
-			}
-			opts.Format = f
-		case strings.HasPrefix(arg, "--format=") || strings.HasPrefix(arg, "-format="):
-			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--format="), "-format=")
-			f, err := normalizeFormat(raw, formatText, formatJSON)
-			if err != nil {
-				return opts, err
-			}
-			opts.Format = f
-		case arg == "--out" || arg == "-out":
-			val, err := nextFlagValue(args, &i, "--out")
-			if err != nil {
-				return opts, err
-			}
-			opts.Out = val
-		case strings.HasPrefix(arg, "--out=") || strings.HasPrefix(arg, "-out="):
-			opts.Out = strings.TrimPrefix(strings.TrimPrefix(arg, "--out="), "-out=")
-		case strings.HasPrefix(arg, "--") || (strings.HasPrefix(arg, "-") && len(arg) > 1):
-			return opts, fmt.Errorf("unknown flag: %s", arg)
-		default:
-			positional = append(positional, arg)
-		}
+	positional, err := parseFlags(args, flagSet{
+		"all-records": switchFlag(&opts.AllRecords),
+		"max-pages":   intFlag(&opts.MaxPages, "max-pages", 1),
+		"format":      formatFlag(&opts.Format, formatText, formatJSON),
+		"out":         stringFlag(&opts.Out),
+	})
+	if err != nil {
+		return opts, err
 	}
 
 	if len(positional) == 0 {
@@ -179,63 +132,14 @@ type batchLookupOptions struct {
 // parseBatchLookupArgs parses flags and targets shared by resolve and reverse.
 func parseBatchLookupArgs(args []string) (batchLookupOptions, error) {
 	opts := batchLookupOptions{Format: formatText}
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--input" || arg == "-input":
-			val, err := nextFlagValue(args, &i, "--input")
-			if err != nil {
-				return opts, err
-			}
-			if opts.Input != "" {
-				return opts, fmt.Errorf("--input specified multiple times")
-			}
-			opts.Input = strings.TrimSpace(val)
-			if opts.Input == "" {
-				return opts, fmt.Errorf("--input value cannot be empty")
-			}
-		case strings.HasPrefix(arg, "--input=") || strings.HasPrefix(arg, "-input="):
-			if opts.Input != "" {
-				return opts, fmt.Errorf("--input specified multiple times")
-			}
-			opts.Input = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(arg, "--input="), "-input="))
-			if opts.Input == "" {
-				return opts, fmt.Errorf("--input value cannot be empty")
-			}
-		case arg == "--format" || arg == "-format":
-			val, err := nextFlagValue(args, &i, "--format")
-			if err != nil {
-				return opts, err
-			}
-			f, err := normalizeFormat(val, formatText, formatJSON, formatTSV)
-			if err != nil {
-				return opts, err
-			}
-			opts.Format = f
-		case strings.HasPrefix(arg, "--format=") || strings.HasPrefix(arg, "-format="):
-			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--format="), "-format=")
-			f, err := normalizeFormat(raw, formatText, formatJSON, formatTSV)
-			if err != nil {
-				return opts, err
-			}
-			opts.Format = f
-		case arg == "--no-header" || arg == "-no-header":
-			opts.NoHeader = true
-		case arg == "--out" || arg == "-out":
-			val, err := nextFlagValue(args, &i, "--out")
-			if err != nil {
-				return opts, err
-			}
-			opts.Out = val
-		case strings.HasPrefix(arg, "--out=") || strings.HasPrefix(arg, "-out="):
-			opts.Out = strings.TrimPrefix(strings.TrimPrefix(arg, "--out="), "-out=")
-		case strings.HasPrefix(arg, "--") || (strings.HasPrefix(arg, "-") && len(arg) > 1):
-			return opts, fmt.Errorf("unknown flag: %s", arg)
-		default:
-			opts.Positional = append(opts.Positional, arg)
-		}
-	}
-	return opts, nil
+	positional, err := parseFlags(args, flagSet{
+		"input":     inputFlag(&opts.Input),
+		"format":    formatFlag(&opts.Format, formatText, formatJSON, formatTSV),
+		"no-header": switchFlag(&opts.NoHeader),
+		"out":       stringFlag(&opts.Out),
+	})
+	opts.Positional = positional
+	return opts, err
 }
 
 // runResolveWithIO resolves hostnames to IP addresses from args and/or --input.

@@ -275,16 +275,6 @@ func formatFacetsText(w io.Writer, facets map[string][]shodan.FacetCount) {
 	}
 }
 
-// nextFlagValue advances i and returns the argument value following a CLI flag.
-func nextFlagValue(args []string, i *int, flagName string) (string, error) {
-	next := *i + 1
-	if next >= len(args) {
-		return "", fmt.Errorf("missing value for %s", flagName)
-	}
-	*i = next
-	return args[next], nil
-}
-
 // dedupeValues removes duplicate items while preserving first-seen order.
 func dedupeValues(values []string) []string {
 	seen := make(map[string]struct{}, len(values))

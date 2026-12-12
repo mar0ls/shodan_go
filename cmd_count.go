@@ -20,58 +20,13 @@ type countOptions struct {
 // parseCountArgs parses flags and query tokens for the count command.
 func parseCountArgs(args []string) (countOptions, error) {
 	opts := countOptions{Format: formatText}
-	queryParts := make([]string, 0, len(args))
-
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--facets" || arg == "-facets":
-			val, err := nextFlagValue(args, &i, "--facets")
-			if err != nil {
-				return opts, err
-			}
-			parsed := splitFacetsFlag(val)
-			if len(parsed) == 0 {
-				return opts, fmt.Errorf("--facets value cannot be empty")
-			}
-			opts.Facets = append(opts.Facets, parsed...)
-		case strings.HasPrefix(arg, "--facets=") || strings.HasPrefix(arg, "-facets="):
-			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--facets="), "-facets=")
-			parsed := splitFacetsFlag(raw)
-			if len(parsed) == 0 {
-				return opts, fmt.Errorf("--facets value cannot be empty")
-			}
-			opts.Facets = append(opts.Facets, parsed...)
-		case arg == "--format" || arg == "-format":
-			val, err := nextFlagValue(args, &i, "--format")
-			if err != nil {
-				return opts, err
-			}
-			f, err := normalizeFormat(val, formatText, formatJSON)
-			if err != nil {
-				return opts, err
-			}
-			opts.Format = f
-		case strings.HasPrefix(arg, "--format=") || strings.HasPrefix(arg, "-format="):
-			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--format="), "-format=")
-			f, err := normalizeFormat(raw, formatText, formatJSON)
-			if err != nil {
-				return opts, err
-			}
-			opts.Format = f
-		case arg == "--out" || arg == "-out":
-			val, err := nextFlagValue(args, &i, "--out")
-			if err != nil {
-				return opts, err
-			}
-			opts.Out = val
-		case strings.HasPrefix(arg, "--out=") || strings.HasPrefix(arg, "-out="):
-			opts.Out = strings.TrimPrefix(strings.TrimPrefix(arg, "--out="), "-out=")
-		case strings.HasPrefix(arg, "--") || (strings.HasPrefix(arg, "-") && len(arg) > 1):
-			return opts, fmt.Errorf("unknown flag: %s", arg)
-		default:
-			queryParts = append(queryParts, arg)
-		}
+	queryParts, err := parseFlags(args, flagSet{
+		"facets": facetsFlag(&opts.Facets),
+		"format": formatFlag(&opts.Format, formatText, formatJSON),
+		"out":    stringFlag(&opts.Out),
+	})
+	if err != nil {
+		return opts, err
 	}
 
 	opts.Query = strings.TrimSpace(strings.Join(queryParts, " "))

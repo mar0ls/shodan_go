@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 
 	shodan "github.com/mar0ls/shodan_go/api"
@@ -73,41 +72,9 @@ func runAlertList(ctx context.Context, s *shodan.Client, args []string, w io.Wri
 
 // runAlertInfo prints one network alert by ID.
 func runAlertInfo(ctx context.Context, s *shodan.Client, args []string, w io.Writer) error {
-	opts := simpleFormatOptions{Format: formatText}
-	var positional []string
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--format" || arg == "-format":
-			val, err := nextFlagValue(args, &i, "--format")
-			if err != nil {
-				return err
-			}
-			f, err := normalizeFormat(val, formatText, formatJSON)
-			if err != nil {
-				return err
-			}
-			opts.Format = f
-		case strings.HasPrefix(arg, "--format=") || strings.HasPrefix(arg, "-format="):
-			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--format="), "-format=")
-			f, err := normalizeFormat(raw, formatText, formatJSON)
-			if err != nil {
-				return err
-			}
-			opts.Format = f
-		case arg == "--out" || arg == "-out":
-			val, err := nextFlagValue(args, &i, "--out")
-			if err != nil {
-				return err
-			}
-			opts.Out = val
-		case strings.HasPrefix(arg, "--out=") || strings.HasPrefix(arg, "-out="):
-			opts.Out = strings.TrimPrefix(strings.TrimPrefix(arg, "--out="), "-out=")
-		case strings.HasPrefix(arg, "--") || (strings.HasPrefix(arg, "-") && len(arg) > 1):
-			return fmt.Errorf("unknown flag: %s", arg)
-		default:
-			positional = append(positional, arg)
-		}
+	opts, positional, err := parseFormatOutArgs(args)
+	if err != nil {
+		return err
 	}
 
 	if len(positional) == 0 {
@@ -147,91 +114,24 @@ func runAlertInfo(ctx context.Context, s *shodan.Client, args []string, w io.Wri
 // runAlertCreate creates a network alert for IPs or CIDR ranges from args and/or --input.
 func runAlertCreate(ctx context.Context, s *shodan.Client, args []string, stdin io.Reader, w io.Writer) error {
 	var (
-		name       string
-		expires    int
-		inputPath  string
-		outPath    string
-		format     = formatText
-		positional []string
+		name      string
+		expires   int
+		inputPath string
+		outPath   string
+		format    = formatText
 	)
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--name" || arg == "-name":
-			val, err := nextFlagValue(args, &i, "--name")
-			if err != nil {
-				return err
-			}
-			name = strings.TrimSpace(val)
-		case strings.HasPrefix(arg, "--name=") || strings.HasPrefix(arg, "-name="):
-			name = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(arg, "--name="), "-name="))
-		case arg == "--expires" || arg == "-expires":
-			val, err := nextFlagValue(args, &i, "--expires")
-			if err != nil {
-				return err
-			}
-			n, err := strconv.Atoi(val)
-			if err != nil || n < 0 {
-				return fmt.Errorf("--expires must be a number >= 0")
-			}
-			expires = n
-		case strings.HasPrefix(arg, "--expires=") || strings.HasPrefix(arg, "-expires="):
-			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--expires="), "-expires=")
-			n, err := strconv.Atoi(raw)
-			if err != nil || n < 0 {
-				return fmt.Errorf("--expires must be a number >= 0")
-			}
-			expires = n
-		case arg == "--input" || arg == "-input":
-			val, err := nextFlagValue(args, &i, "--input")
-			if err != nil {
-				return err
-			}
-			if inputPath != "" {
-				return fmt.Errorf("--input specified multiple times")
-			}
-			inputPath = strings.TrimSpace(val)
-			if inputPath == "" {
-				return fmt.Errorf("--input value cannot be empty")
-			}
-		case strings.HasPrefix(arg, "--input=") || strings.HasPrefix(arg, "-input="):
-			if inputPath != "" {
-				return fmt.Errorf("--input specified multiple times")
-			}
-			inputPath = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(arg, "--input="), "-input="))
-			if inputPath == "" {
-				return fmt.Errorf("--input value cannot be empty")
-			}
-		case arg == "--format" || arg == "-format":
-			val, err := nextFlagValue(args, &i, "--format")
-			if err != nil {
-				return err
-			}
-			f, err := normalizeFormat(val, formatText, formatJSON)
-			if err != nil {
-				return err
-			}
-			format = f
-		case strings.HasPrefix(arg, "--format=") || strings.HasPrefix(arg, "-format="):
-			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--format="), "-format=")
-			f, err := normalizeFormat(raw, formatText, formatJSON)
-			if err != nil {
-				return err
-			}
-			format = f
-		case arg == "--out" || arg == "-out":
-			val, err := nextFlagValue(args, &i, "--out")
-			if err != nil {
-				return err
-			}
-			outPath = val
-		case strings.HasPrefix(arg, "--out=") || strings.HasPrefix(arg, "-out="):
-			outPath = strings.TrimPrefix(strings.TrimPrefix(arg, "--out="), "-out=")
-		case strings.HasPrefix(arg, "--") || (strings.HasPrefix(arg, "-") && len(arg) > 1):
-			return fmt.Errorf("unknown flag: %s", arg)
-		default:
-			positional = append(positional, arg)
-		}
+	positional, err := parseFlags(args, flagSet{
+		"name": valueFlag(func(v string) error {
+			name = strings.TrimSpace(v)
+			return nil
+		}),
+		"expires": intFlag(&expires, "expires", 0),
+		"input":   inputFlag(&inputPath),
+		"format":  formatFlag(&format, formatText, formatJSON),
+		"out":     stringFlag(&outPath),
+	})
+	if err != nil {
+		return err
 	}
 
 	if name == "" {

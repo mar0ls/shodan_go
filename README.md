@@ -262,6 +262,7 @@ Test coverage is above 80% for the CLI and above 90% for the `api` package.
 ├── docs/                # Generated reference + scripting recipes
 ├── scripts/             # Build and docs-generation helpers
 ├── main.go              # CLI entrypoint, usage, signal handling
+├── flags.go             # Shared command-flag parser
 ├── format.go            # Output formatters, input parsing, path validation, context sleep
 ├── cmd_host.go          # host command
 ├── cmd_search.go        # search command & retry logic
