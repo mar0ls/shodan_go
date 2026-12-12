@@ -111,7 +111,7 @@ func runCount(ctx context.Context, s *shodan.Client, args []string, w io.Writer)
 
 	switch opts.Format {
 	case formatText:
-		_, _ = fmt.Fprintf(w, "Total results: %d\n", result.Total)
+		printLine(w, "Total results: %d", result.Total)
 		formatFacetsText(w, result.Facets)
 	case formatJSON:
 		if err := writeJSON(w, result); err != nil {

@@ -124,6 +124,7 @@ fmt.Println(host.IPString, host.Org)
 | API key in URLs | Encoded via `url.Values`, never raw in `fmt.Sprintf` |
 | API key in error logs | Stripped by `sanitizeErr` via `*url.Error` unwrap |
 | IP / domain path injection | Input encoded with `url.PathEscape` before use in URL |
+| Hostile banner/DNS data | Control characters removed from text/tsv/csv output; CSV formula prefixes neutralized; json/ndjson unchanged |
 | Output path traversal | `filepath.Clean` + dotdot traversal check (absolute paths allowed) |
 | Context / timeout | Every HTTP call uses `context.Context` + configurable timeout (30 s default) and signal cancellation |
 
@@ -648,7 +649,10 @@ ListScans returns the list of on-demand scans previously submitted by the accoun
 | `nextFlagValue()` | `format.go` | nextFlagValue advances i and returns the argument value following a CLI flag. |
 | `dedupeValues()` | `format.go` | dedupeValues removes duplicate items while preserving first-seen order. |
 | `readInputValues()` | `format.go` | readInputValues reads newline-separated values from a file or stdin ("-"). |
-| `sanitizeTSVField()` | `format.go` | sanitizeTSVField strips tabs and newlines so TSV columns stay well-formed. |
+| `sanitizeText()` | `format.go` | sanitizeText makes remote data safe to print. Banner and DNS strings are chosen |
+| `printLine()` | `format.go` | printLine formats one line of text output and sanitizes it. |
+| `sanitizeTSVField()` | `format.go` | sanitizeTSVField keeps a value on one line and inside its TSV column. |
+| `sanitizeCSVField()` | `format.go` | sanitizeCSVField also quotes values that a spreadsheet would run as a formula. |
 | `batchError()` | `format.go` | batchError returns the error that stopped a batch: the first one that is not a |
 | `init()` | `main.go` | init builds the CLI usage text using the current binary name. |
 | `mainExit()` | `main.go` | mainExit runs the CLI with signal handling and returns the process exit code. |
@@ -743,9 +747,23 @@ dedupeValues removes duplicate items while preserving first-seen order.
 readInputValues reads newline-separated values from a file or stdin ("-").
 Empty lines and lines starting with "#" are ignored.
 
+### `sanitizeText()`
+
+sanitizeText makes remote data safe to print. Banner and DNS strings are chosen
+by whoever runs the scanned host: tabs and line breaks become spaces, and other
+control characters (terminal escapes, bidi overrides) are removed.
+
+### `printLine()`
+
+printLine formats one line of text output and sanitizes it.
+
 ### `sanitizeTSVField()`
 
-sanitizeTSVField strips tabs and newlines so TSV columns stay well-formed.
+sanitizeTSVField keeps a value on one line and inside its TSV column.
+
+### `sanitizeCSVField()`
+
+sanitizeCSVField also quotes values that a spreadsheet would run as a formula.
 
 ### `batchError()`
 

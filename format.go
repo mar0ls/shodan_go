@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	shodan "github.com/mar0ls/shodan_go/api"
 )
@@ -232,7 +233,11 @@ func writeTabular(w io.Writer, format string, noHeader bool, headers []string, r
 			}
 		}
 		for _, row := range rows {
-			if err := cw.Write(row); err != nil {
+			clean := make([]string, len(row))
+			for i, cell := range row {
+				clean[i] = sanitizeCSVField(cell)
+			}
+			if err := cw.Write(clean); err != nil {
 				return fmt.Errorf("write csv row: %w", err)
 			}
 		}
@@ -262,9 +267,10 @@ func formatFacetsText(w io.Writer, facets map[string][]shodan.FacetCount) {
 		if len(buckets) == 0 {
 			continue
 		}
-		_, _ = fmt.Fprintf(w, "\nFacet: %s\n", k)
+		_, _ = fmt.Fprintln(w)
+		printLine(w, "Facet: %s", k)
 		for _, b := range buckets {
-			_, _ = fmt.Fprintf(w, "  %-30s %d\n", b.ValueString(), b.Count)
+			printLine(w, "  %-30s %d", b.ValueString(), b.Count)
 		}
 	}
 }
@@ -340,13 +346,38 @@ func readInputValues(path string, stdin io.Reader) ([]string, error) {
 	return dedupeValues(values), nil
 }
 
-// sanitizeTSVField strips tabs and newlines so TSV columns stay well-formed.
+// sanitizeText makes remote data safe to print. Banner and DNS strings are chosen
+// by whoever runs the scanned host: tabs and line breaks become spaces, and other
+// control characters (terminal escapes, bidi overrides) are removed.
+func sanitizeText(v string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t' || r == '\n' || r == '\r':
+			return ' '
+		case unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r):
+			return -1
+		}
+		return r
+	}, v)
+}
+
+// printLine formats one line of text output and sanitizes it.
+func printLine(w io.Writer, format string, args ...any) {
+	_, _ = fmt.Fprintln(w, sanitizeText(fmt.Sprintf(format, args...)))
+}
+
+// sanitizeTSVField keeps a value on one line and inside its TSV column.
 func sanitizeTSVField(v string) string {
-	trimmed := strings.TrimSpace(v)
-	trimmed = strings.ReplaceAll(trimmed, "\t", " ")
-	trimmed = strings.ReplaceAll(trimmed, "\n", " ")
-	trimmed = strings.ReplaceAll(trimmed, "\r", " ")
-	return trimmed
+	return strings.TrimSpace(sanitizeText(v))
+}
+
+// sanitizeCSVField also quotes values that a spreadsheet would run as a formula.
+func sanitizeCSVField(v string) string {
+	v = sanitizeTSVField(v)
+	if v != "" && strings.ContainsRune("=+-@", rune(v[0])) {
+		return "'" + v
+	}
+	return v
 }
 
 // formatLine builds one readable console row for search results.
@@ -361,7 +392,7 @@ func formatLine(host shodan.Host) string {
 	if host.HTTP != nil && host.HTTP.Title != nil && *host.HTTP.Title != "" {
 		extra += " | " + *host.HTTP.Title
 	}
-	return fmt.Sprintf("%-18s port %-6d %s", host.IPString, host.Port, extra)
+	return sanitizeText(fmt.Sprintf("%-18s port %-6d %s", host.IPString, host.Port, extra))
 }
 
 // sleepContext waits for duration d or returns early if ctx is canceled.

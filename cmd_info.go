@@ -84,12 +84,12 @@ func runInfo(ctx context.Context, s *shodan.Client, args []string, w io.Writer) 
 
 	switch opts.Format {
 	case formatText:
-		_, _ = fmt.Fprintf(w, "Plan:          %s\n", info.Plan)
-		_, _ = fmt.Fprintf(w, "Query Credits: %d\n", info.QueryCredits)
-		_, _ = fmt.Fprintf(w, "Scan Credits:  %d\n", info.ScanCredits)
-		_, _ = fmt.Fprintf(w, "Unlocked:      %t\n", info.Unlocked)
-		_, _ = fmt.Fprintf(w, "HTTPS:         %t\n", info.HTTPS)
-		_, _ = fmt.Fprintf(w, "Telnet:        %t\n", info.Telnet)
+		printLine(w, "Plan:          %s", info.Plan)
+		printLine(w, "Query Credits: %d", info.QueryCredits)
+		printLine(w, "Scan Credits:  %d", info.ScanCredits)
+		printLine(w, "Unlocked:      %t", info.Unlocked)
+		printLine(w, "HTTPS:         %t", info.HTTPS)
+		printLine(w, "Telnet:        %t", info.Telnet)
 	case formatJSON:
 		return writeJSON(w, info)
 	default:
@@ -131,7 +131,7 @@ func runMyIP(ctx context.Context, s *shodan.Client, args []string, w io.Writer) 
 
 	switch opts.Format {
 	case formatText:
-		_, _ = fmt.Fprintln(w, ip)
+		printLine(w, "%s", ip)
 	case formatJSON:
 		return writeJSON(w, payload)
 	default:

@@ -165,7 +165,7 @@ func runInternetDBWithIO(ctx context.Context, s *shodan.Client, args []string, s
 	for i := range ips {
 		if errs[i] != nil {
 			lastErr = errs[i]
-			_, _ = fmt.Fprintf(errW, "warning: %v\n", errs[i])
+			printLine(errW, "warning: %v", errs[i])
 			continue
 		}
 		if results[i] != nil {
@@ -231,18 +231,18 @@ func runInternetDBWithIO(ctx context.Context, s *shodan.Client, args []string, s
 
 // formatInternetDBText prints an InternetDB record in text form.
 func formatInternetDBText(w io.Writer, host *shodan.InternetDBHost) {
-	_, _ = fmt.Fprintf(w, "IP:        %s\n", host.IP)
-	_, _ = fmt.Fprintf(w, "Ports:     %v\n", host.Ports)
+	printLine(w, "IP:        %s", host.IP)
+	printLine(w, "Ports:     %v", host.Ports)
 	if len(host.Hostnames) > 0 {
-		_, _ = fmt.Fprintf(w, "Hostnames: %s\n", strings.Join(host.Hostnames, ", "))
+		printLine(w, "Hostnames: %s", strings.Join(host.Hostnames, ", "))
 	}
 	if len(host.Tags) > 0 {
-		_, _ = fmt.Fprintf(w, "Tags:      %s\n", strings.Join(host.Tags, ", "))
+		printLine(w, "Tags:      %s", strings.Join(host.Tags, ", "))
 	}
 	if len(host.Vulns) > 0 {
-		_, _ = fmt.Fprintf(w, "Vulns:     %s\n", strings.Join(host.Vulns, ", "))
+		printLine(w, "Vulns:     %s", strings.Join(host.Vulns, ", "))
 	}
 	if len(host.CPEs) > 0 {
-		_, _ = fmt.Fprintf(w, "CPEs:      %s\n", strings.Join(host.CPEs, ", "))
+		printLine(w, "CPEs:      %s", strings.Join(host.CPEs, ", "))
 	}
 }

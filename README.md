@@ -194,6 +194,7 @@ In `--all` mode the CLI applies these safeguards between pages:
 | API key in URLs | Passed via `url.Values`, never via `fmt.Sprintf` |
 | API key in error messages | `sanitizeErr` strips the key from `*url.Error` before logging |
 | URL/path injection via IP/domain | `url.PathEscape` applied before embedding in the URL path |
+| Hostile banner/DNS data | Control characters are removed from `text`, `tsv` and `csv` output; `csv` cells starting with `=`, `+`, `-`, `@` get a leading `'`. `json`/`ndjson` keep the original values |
 | Output file path traversal | `filepath.Clean` plus a `..` traversal check (absolute paths allowed) |
 | Hanging requests | Every request uses `context.Context`, signal cancellation, and a configurable timeout (30 s default) |
 | Secret in source code | `SHODAN_API_KEY` is read from the environment only |

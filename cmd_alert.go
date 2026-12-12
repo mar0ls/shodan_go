@@ -66,7 +66,7 @@ func runAlertList(ctx context.Context, s *shodan.Client, args []string, w io.Wri
 		return nil
 	}
 	for _, a := range alerts {
-		_, _ = fmt.Fprintf(w, "%-18s %-24s size=%-6d ips=%s\n", a.ID, a.Name, a.Size, strings.Join(a.Filters.IP, ","))
+		printLine(w, "%-18s %-24s size=%-6d ips=%s", a.ID, a.Name, a.Size, strings.Join(a.Filters.IP, ","))
 	}
 	return nil
 }
@@ -293,19 +293,19 @@ func runAlertDelete(ctx context.Context, s *shodan.Client, args []string, w io.W
 	if err := s.DeleteAlert(ctx, id); err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(w, "Deleted alert: %s\n", id)
+	printLine(w, "Deleted alert: %s", id)
 	return nil
 }
 
 // formatAlertText prints alert details in text form.
 func formatAlertText(w io.Writer, alert *shodan.Alert) {
-	_, _ = fmt.Fprintf(w, "ID:      %s\n", alert.ID)
-	_, _ = fmt.Fprintf(w, "Name:    %s\n", alert.Name)
-	_, _ = fmt.Fprintf(w, "Size:    %d\n", alert.Size)
+	printLine(w, "ID:      %s", alert.ID)
+	printLine(w, "Name:    %s", alert.Name)
+	printLine(w, "Size:    %d", alert.Size)
 	if alert.Created != "" {
-		_, _ = fmt.Fprintf(w, "Created: %s\n", alert.Created)
+		printLine(w, "Created: %s", alert.Created)
 	}
 	if len(alert.Filters.IP) > 0 {
-		_, _ = fmt.Fprintf(w, "IPs:     %s\n", strings.Join(alert.Filters.IP, ", "))
+		printLine(w, "IPs:     %s", strings.Join(alert.Filters.IP, ", "))
 	}
 }

@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Split CLI into modular per-command files (`main.go`, `format.go`, `cmd_*.go`).
 - Removed unconditional credit header printing on `stdout` before `host`/`search` so pipes (`jq`, `awk`, CSV/JSON/NDJSON) receive clean output.
 
+### Security
+- Control characters (terminal escapes, bidi overrides, line breaks) in banner and DNS data are removed from `text`, `tsv`, and `csv` output.
+- `csv` cells that a spreadsheet would run as a formula are prefixed with `'`.
+
 ### Fixed
 - Fixed `host` never showing country or city (host lookups return them at the top level).
 - Fixed batch `host` and `internetdb` lookups with `--concurrency` reporting `context canceled` instead of the error that stopped them.

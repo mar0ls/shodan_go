@@ -397,6 +397,7 @@ def render_md(package_docs: dict[str, list[str]], blocks: list[dict]):
         f.write("| API key in URLs | Encoded via `url.Values`, never raw in `fmt.Sprintf` |\n")
         f.write("| API key in error logs | Stripped by `sanitizeErr` via `*url.Error` unwrap |\n")
         f.write("| IP / domain path injection | Input encoded with `url.PathEscape` before use in URL |\n")
+        f.write("| Hostile banner/DNS data | Control characters removed from text/tsv/csv output; CSV formula prefixes neutralized; json/ndjson unchanged |\n")
         f.write("| Output path traversal | `filepath.Clean` + dotdot traversal check (absolute paths allowed) |\n")
         f.write("| Context / timeout | Every HTTP call uses `context.Context` + configurable timeout (30 s default) and signal cancellation |\n")
         f.write("\n")

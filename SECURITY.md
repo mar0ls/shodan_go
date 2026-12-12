@@ -16,4 +16,5 @@ If you discover a security vulnerability (for example, API key leakage, path tra
 - `SHODAN_API_KEY` is read exclusively from the environment and stripped from `*url.Error` messages via `sanitizeErr`.
 - All path segments (`ip`, `domain`, `id`) are encoded with `url.PathEscape`.
 - `--out` paths reject upward directory traversal (`..`) and write files with `0600` permissions.
+- Remote banner and DNS strings are untrusted: control characters are removed from `text`/`tsv`/`csv` output and CSV formula prefixes are neutralized. `json`/`ndjson` keep the original values.
 - All HTTP requests enforce `context.Context` cancellation and timeouts.

@@ -183,7 +183,7 @@ func runHostWithIO(ctx context.Context, s *shodan.Client, args []string, stdin i
 	for i := range ips {
 		if errs[i] != nil {
 			lastErr = errs[i]
-			_, _ = fmt.Fprintf(errW, "warning: %v\n", errs[i])
+			printLine(errW, "warning: %v", errs[i])
 			continue
 		}
 		if results[i] != nil {
@@ -253,27 +253,27 @@ func runHostWithIO(ctx context.Context, s *shodan.Client, args []string, stdin i
 
 // formatHostText prints host lookup details in text form.
 func formatHostText(w io.Writer, host *shodan.Host) {
-	_, _ = fmt.Fprintf(w, "IP:      %s\n", host.IPString)
-	_, _ = fmt.Fprintf(w, "Org:     %s\n", host.Org)
-	_, _ = fmt.Fprintf(w, "ISP:     %s\n", host.ISP)
+	printLine(w, "IP:      %s", host.IPString)
+	printLine(w, "Org:     %s", host.Org)
+	printLine(w, "ISP:     %s", host.ISP)
 	country := host.Location.CountryName
 	if country == "" {
 		country = host.Location.CountryCode
 	}
 	if country != "" {
-		_, _ = fmt.Fprintf(w, "Country: %s\n", country)
+		printLine(w, "Country: %s", country)
 	}
 	if host.OS != nil && *host.OS != "" {
-		_, _ = fmt.Fprintf(w, "OS:      %s\n", *host.OS)
+		printLine(w, "OS:      %s", *host.OS)
 	}
 	if len(host.Hostnames) > 0 {
-		_, _ = fmt.Fprintf(w, "Hosts:   %s\n", strings.Join(host.Hostnames, ", "))
+		printLine(w, "Hosts:   %s", strings.Join(host.Hostnames, ", "))
 	}
 	if len(host.Tags) > 0 {
-		_, _ = fmt.Fprintf(w, "Tags:    %s\n", strings.Join(host.Tags, ", "))
+		printLine(w, "Tags:    %s", strings.Join(host.Tags, ", "))
 	}
 	if len(host.Vulns) > 0 {
-		_, _ = fmt.Fprintf(w, "Vulns:   %s\n", strings.Join(host.Vulns, ", "))
+		printLine(w, "Vulns:   %s", strings.Join(host.Vulns, ", "))
 	}
-	_, _ = fmt.Fprintf(w, "Ports:   %v\n", host.Ports)
+	printLine(w, "Ports:   %v", host.Ports)
 }

@@ -123,9 +123,9 @@ func runScanSubmit(ctx context.Context, s *shodan.Client, args []string, stdin i
 	if opts.Format == formatJSON {
 		return writeJSON(w, res)
 	}
-	_, _ = fmt.Fprintf(w, "Scan ID:      %s\n", res.ID)
-	_, _ = fmt.Fprintf(w, "IPs Count:    %d\n", res.Count)
-	_, _ = fmt.Fprintf(w, "Credits Left: %d\n", res.CreditsLeft)
+	printLine(w, "Scan ID:      %s", res.ID)
+	printLine(w, "IPs Count:    %d", res.Count)
+	printLine(w, "Credits Left: %d", res.CreditsLeft)
 	return nil
 }
 
@@ -198,13 +198,13 @@ func runScanStatus(ctx context.Context, s *shodan.Client, args []string, w io.Wr
 	if opts.Format == formatJSON {
 		return writeJSON(w, st)
 	}
-	_, _ = fmt.Fprintf(w, "Scan ID: %s\n", st.ID)
-	_, _ = fmt.Fprintf(w, "Status:  %s\n", st.Status)
+	printLine(w, "Scan ID: %s", st.ID)
+	printLine(w, "Status:  %s", st.Status)
 	if st.Count > 0 {
-		_, _ = fmt.Fprintf(w, "Count:   %d\n", st.Count)
+		printLine(w, "Count:   %d", st.Count)
 	}
 	if st.Created != "" {
-		_, _ = fmt.Fprintf(w, "Created: %s\n", st.Created)
+		printLine(w, "Created: %s", st.Created)
 	}
 	return nil
 }
@@ -239,9 +239,9 @@ func runScanList(ctx context.Context, s *shodan.Client, args []string, w io.Writ
 	if opts.Format == formatJSON {
 		return writeJSON(w, list)
 	}
-	_, _ = fmt.Fprintf(w, "Total scans: %d\n", list.Total)
+	printLine(w, "Total scans: %d", list.Total)
 	for _, m := range list.Matches {
-		_, _ = fmt.Fprintf(w, "  %-24s %-12s size=%-5d created=%s\n", m.ID, m.Status, m.Size, m.Created)
+		printLine(w, "  %-24s %-12s size=%-5d created=%s", m.ID, m.Status, m.Size, m.Created)
 	}
 	return nil
 }

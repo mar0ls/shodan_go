@@ -129,12 +129,12 @@ func runDNS(ctx context.Context, s *shodan.Client, args []string, w io.Writer) e
 		return writeJSON(w, info)
 	case formatText:
 		const maxRecords = 50
-		_, _ = fmt.Fprintf(w, "Domain:     %s\n", info.Domain)
+		printLine(w, "Domain:     %s", info.Domain)
 		if len(info.Tags) > 0 {
-			_, _ = fmt.Fprintf(w, "Tags:       %s\n", strings.Join(info.Tags, ", "))
+			printLine(w, "Tags:       %s", strings.Join(info.Tags, ", "))
 		}
 		if len(info.Subdomains) > 0 {
-			_, _ = fmt.Fprintf(w, "Subdomains: %d found\n", len(info.Subdomains))
+			printLine(w, "Subdomains: %d found", len(info.Subdomains))
 		}
 		if len(info.Data) > 0 {
 			shown := len(info.Data)
@@ -143,7 +143,7 @@ func runDNS(ctx context.Context, s *shodan.Client, args []string, w io.Writer) e
 				shown = maxRecords
 				truncated = true
 			}
-			_, _ = fmt.Fprintf(w, "DNS Records (%d):\n", len(info.Data))
+			printLine(w, "DNS Records (%d):", len(info.Data))
 			for _, rec := range info.Data[:shown] {
 				sub := rec.Subdomain
 				if sub == "" {
@@ -153,10 +153,10 @@ func runDNS(ctx context.Context, s *shodan.Client, args []string, w io.Writer) e
 				if len(fqdn) > 50 {
 					fqdn = fqdn[:47] + "..."
 				}
-				_, _ = fmt.Fprintf(w, "  %-52s %-6s %s\n", fqdn, rec.Type, rec.Value)
+				printLine(w, "  %-52s %-6s %s", fqdn, rec.Type, rec.Value)
 			}
 			if truncated {
-				_, _ = fmt.Fprintf(w, "  ... and %d more records (use --all-records to show all)\n", len(info.Data)-maxRecords)
+				printLine(w, "  ... and %d more records (use --all-records to show all)", len(info.Data)-maxRecords)
 			} else if info.More {
 				_, _ = fmt.Fprintln(w, "  ... additional pages available on Shodan (use --all-records to fetch all pages)")
 			}
@@ -284,7 +284,7 @@ func runResolveWithIO(ctx context.Context, s *shodan.Client, args []string, stdi
 			if !ok || ip == "" {
 				ip = "(not found)"
 			}
-			_, _ = fmt.Fprintf(w, "%-40s %s\n", host, ip)
+			printLine(w, "%-40s %s", host, ip)
 		}
 	case formatJSON:
 		return writeJSON(w, result)
@@ -345,9 +345,9 @@ func runReverseWithIO(ctx context.Context, s *shodan.Client, args []string, stdi
 		for _, ip := range ips {
 			hosts, ok := result[ip]
 			if !ok || len(hosts) == 0 {
-				_, _ = fmt.Fprintf(w, "%-18s (no PTR record)\n", ip)
+				printLine(w, "%-18s (no PTR record)", ip)
 			} else {
-				_, _ = fmt.Fprintf(w, "%-18s %s\n", ip, strings.Join(hosts, ", "))
+				printLine(w, "%-18s %s", ip, strings.Join(hosts, ", "))
 			}
 		}
 	case formatJSON:
