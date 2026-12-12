@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -24,12 +25,6 @@ const (
 	formatNDJSON = "ndjson"
 	formatTSV    = "tsv"
 	formatCSV    = "csv"
-
-	searchFormatText   = formatText
-	searchFormatJSON   = formatJSON
-	searchFormatNDJSON = formatNDJSON
-	searchFormatTSV    = formatTSV
-	searchFormatCSV    = formatCSV
 )
 
 var (
@@ -44,9 +39,8 @@ var (
 	internetDBAllowedFields = []string{"ip", "ports", "hostnames", "tags", "vulns", "cpes"}
 )
 
-// validateOutPath returns an error if the path contains ".." traversal components.
-// Both absolute paths (e.g. /tmp/results.json) and relative paths are accepted;
-// only upward traversal above the current directory is rejected.
+// validateOutPath rejects relative paths that climb above the current directory.
+// Absolute paths (e.g. /tmp/results.json) and other relative paths are accepted.
 func validateOutPath(path string) error {
 	clean := filepath.Clean(path)
 	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
@@ -88,11 +82,6 @@ func normalizeFormat(raw string, allowed ...string) (string, error) {
 		return format, nil
 	}
 	return "", fmt.Errorf("--format must be one of: %s", strings.Join(allowed, ", "))
-}
-
-// normalizeSearchFormat validates and canonicalizes supported search output formats.
-func normalizeSearchFormat(raw string) (string, error) {
-	return normalizeFormat(raw, formatText, formatJSON, formatNDJSON, formatTSV, formatCSV)
 }
 
 // splitFacetsFlag splits a comma-separated facets argument into trimmed non-empty entries.
@@ -290,41 +279,6 @@ func nextFlagValue(args []string, i *int, flagName string) (string, error) {
 	return args[next], nil
 }
 
-// parseInputFlagArgs parses optional --input/-input while preserving positional args.
-func parseInputFlagArgs(args []string) (positional []string, inputPath string, err error) {
-	positional = make([]string, 0, len(args))
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		switch {
-		case arg == "--input" || arg == "-input":
-			val, err := nextFlagValue(args, &i, "--input")
-			if err != nil {
-				return nil, "", err
-			}
-			if inputPath != "" {
-				return nil, "", fmt.Errorf("--input specified multiple times")
-			}
-			inputPath = strings.TrimSpace(val)
-			if inputPath == "" {
-				return nil, "", fmt.Errorf("--input value cannot be empty")
-			}
-		case strings.HasPrefix(arg, "--input=") || strings.HasPrefix(arg, "-input="):
-			if inputPath != "" {
-				return nil, "", fmt.Errorf("--input specified multiple times")
-			}
-			inputPath = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(arg, "--input="), "-input="))
-			if inputPath == "" {
-				return nil, "", fmt.Errorf("--input value cannot be empty")
-			}
-		case strings.HasPrefix(arg, "--") || (strings.HasPrefix(arg, "-") && len(arg) > 1):
-			return nil, "", fmt.Errorf("unknown flag: %s", arg)
-		default:
-			positional = append(positional, arg)
-		}
-	}
-	return positional, inputPath, nil
-}
-
 // dedupeValues removes duplicate items while preserving first-seen order.
 func dedupeValues(values []string) []string {
 	seen := make(map[string]struct{}, len(values))
@@ -410,23 +364,6 @@ func formatLine(host shodan.Host) string {
 	return fmt.Sprintf("%-18s port %-6d %s", host.IPString, host.Port, extra)
 }
 
-// formatTSVLine renders one host row as tab-separated values for script-friendly output.
-func formatTSVLine(host shodan.Host) string {
-	title := ""
-	if host.HTTP != nil && host.HTTP.Title != nil {
-		title = *host.HTTP.Title
-	}
-	return fmt.Sprintf(
-		"%s\t%d\t%s\t%s\t%s\t%s",
-		sanitizeTSVField(host.IPString),
-		host.Port,
-		sanitizeTSVField(host.Org),
-		sanitizeTSVField(host.Product),
-		sanitizeTSVField(host.Version),
-		sanitizeTSVField(title),
-	)
-}
-
 // sleepContext waits for duration d or returns early if ctx is canceled.
 func sleepContext(ctx context.Context, d time.Duration) error {
 	if d <= 0 {
@@ -440,6 +377,25 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 	case <-timer.C:
 		return nil
 	}
+}
+
+// batchError returns the error that stopped a batch: the first one that is not a
+// cancellation, so that the failure which canceled the other workers is reported.
+func batchError(ctx context.Context, errs []error) error {
+	var canceled error
+	for _, err := range errs {
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, context.Canceled) {
+			return err
+		}
+		canceled = err
+	}
+	if canceled != nil {
+		return canceled
+	}
+	return ctx.Err()
 }
 
 // runConcurrent executes fn across items with up to concurrency workers, preserving input order.

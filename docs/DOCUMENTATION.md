@@ -114,7 +114,7 @@ fmt.Println(host.IPString, host.Org)
 - Network errors are sanitized: the API key is **never** included in error messages.
 - Search pagination uses 100 results per page; `--all` resumes from `--page N` and preserves partial results on error or `Ctrl+C`.
 - Retries only trigger on transient errors (`429`, `5xx`, network failures) and respect `Retry-After`.
-- CLI exits early when `SHODAN_API_KEY` is missing (except for `--help` and `--version`).
+- CLI exits early when `SHODAN_API_KEY` is missing (except for `internetdb`, `--help`, and `--version`).
 - `--out` path is sanitized: absolute paths and relative paths are allowed, but upward traversal (`..`) is rejected.
 
 ### Security notes
@@ -148,7 +148,7 @@ Package shodan provides a small client for the Shodan API.
 
 | Symbol | Source | Description |
 |--------|--------|-------------|
-| `runAlert()` | `cmd_alert.go` | runAlert dispatches network alert subcommands: list, info, create, delete. |
+| `runAlertWithIO()` | `cmd_alert.go` | runAlertWithIO dispatches network alert subcommands: list, info, create, delete. |
 | `countOptions` | `cmd_count.go` | countOptions stores parsed flags and query text for the count command. |
 | `parseCountArgs()` | `cmd_count.go` | parseCountArgs parses flags and query tokens for the count command. |
 | `runCount()` | `cmd_count.go` | runCount prints the number of results (and optional facet aggregations) for a query |
@@ -156,24 +156,24 @@ Package shodan provides a small client for the Shodan API.
 | `parseDNSArgs()` | `cmd_dns.go` | parseDNSArgs parses flags and domain argument for the dns command. |
 | `runDNS()` | `cmd_dns.go` | runDNS prints DNS records and subdomains for a domain. |
 | `batchLookupOptions` | `cmd_dns.go` | batchLookupOptions stores shared options for resolve and reverse commands. |
-| `runResolve()` | `cmd_dns.go` | runResolve resolves hostnames to IP addresses from args and/or --input. |
-| `runReverse()` | `cmd_dns.go` | runReverse performs reverse DNS lookup for IPs from args and/or --input. |
+| `runResolveWithIO()` | `cmd_dns.go` | runResolveWithIO resolves hostnames to IP addresses from args and/or --input. |
+| `runReverseWithIO()` | `cmd_dns.go` | runReverseWithIO performs reverse DNS lookup for IPs from args and/or --input. |
 | `hostOptions` | `cmd_host.go` | hostOptions stores parsed flags and targets for the host command. |
 | `parseHostArgs()` | `cmd_host.go` | parseHostArgs parses flags and positional IP argument(s) for the host command. |
-| `runHost()` | `cmd_host.go` | runHost fetches and prints details for one IP or many via --input. |
+| `runHostWithIO()` | `cmd_host.go` | runHostWithIO fetches and prints details for one IP or many via --input. |
 | `runInfo()` | `cmd_info.go` | runInfo displays Shodan API account plan, credits, and capabilities. |
 | `runMyIP()` | `cmd_info.go` | runMyIP prints the caller's public IP address. |
 | `formatVersion()` | `cmd_info.go` | formatVersion formats build version metadata injected via -ldflags. |
 | `internetDBOptions` | `cmd_internetdb.go` | internetDBOptions stores parsed flags and targets for the internetdb command. |
 | `parseInternetDBArgs()` | `cmd_internetdb.go` | parseInternetDBArgs parses flags and target IP(s) for the internetdb command. |
-| `runInternetDB()` | `cmd_internetdb.go` | runInternetDB queries Shodan InternetDB for one or more IPs without requiring an API key. |
-| `runScan()` | `cmd_scan.go` | runScan dispatches on-demand scan subcommands: submit, status, list. |
+| `runInternetDBWithIO()` | `cmd_internetdb.go` | runInternetDBWithIO queries Shodan InternetDB for one or more IPs without an API key. |
+| `runScanWithIO()` | `cmd_scan.go` | runScanWithIO dispatches on-demand scan subcommands: submit, status, list. |
 | `searchOptions` | `cmd_search.go` | searchOptions stores parsed flags and query text for the search command. |
 | `searchOutput` | `cmd_search.go` | searchOutput is the JSON snapshot written to --out and --format json. |
 | `parseSearchArgs()` | `cmd_search.go` | parseSearchArgs accepts flags in any order, then treats remaining tokens as query text. |
 | `fetchPageWithRetry()` | `cmd_search.go` | fetchPageWithRetry fetches a single search page, retrying transient failures up to maxRetries times. |
 | `runSearch()` | `cmd_search.go` | runSearch executes a paginated host search and optionally exports JSON. |
-| `validateOutPath()` | `format.go` | validateOutPath returns an error if the path contains ".." traversal components. |
+| `validateOutPath()` | `format.go` | validateOutPath rejects relative paths that climb above the current directory. |
 | `writeJSON()` | `format.go` | writeJSON encodes payload as indented JSON followed by a newline. |
 | `writeJSONFile()` | `format.go` | writeJSONFile validates path and writes payload as indented JSON with 0600 permissions. |
 | `parseFieldsFlag()` | `format.go` | parseFieldsFlag parses and validates a comma-separated --fields list against allowed names. |
@@ -182,15 +182,14 @@ Package shodan provides a small client for the Shodan API.
 | `writeTabular()` | `format.go` | writeTabular renders headers and rows as either TSV or RFC 4180 CSV. |
 | `formatFacetsText()` | `format.go` | formatFacetsText prints aggregated facet buckets in sorted facet-name order. |
 | `formatLine()` | `format.go` | formatLine builds one readable console row for search results. |
-| `formatTSVLine()` | `format.go` | formatTSVLine renders one host row as tab-separated values for script-friendly output. |
 | `sleepContext()` | `format.go` | sleepContext waits for duration d or returns early if ctx is canceled. |
 | `runConcurrent()` | `format.go` | runConcurrent executes fn across items with up to concurrency workers, preserving input order. |
 | `run()` | `main.go` | run executes the CLI given arguments, environment lookup, IO streams, and client factory. |
 | `main()` | `main.go` | main dispatches CLI commands with signal-aware cancellation. |
 
-### `runAlert()`
+### `runAlertWithIO()`
 
-runAlert dispatches network alert subcommands: list, info, create, delete.
+runAlertWithIO dispatches network alert subcommands: list, info, create, delete.
 
 ### `countOptions`
 
@@ -222,13 +221,13 @@ Accepts --all-records to fetch all API pages and print all records without the d
 
 batchLookupOptions stores shared options for resolve and reverse commands.
 
-### `runResolve()`
+### `runResolveWithIO()`
 
-runResolve resolves hostnames to IP addresses from args and/or --input.
+runResolveWithIO resolves hostnames to IP addresses from args and/or --input.
 
-### `runReverse()`
+### `runReverseWithIO()`
 
-runReverse performs reverse DNS lookup for IPs from args and/or --input.
+runReverseWithIO performs reverse DNS lookup for IPs from args and/or --input.
 
 ### `hostOptions`
 
@@ -238,9 +237,9 @@ hostOptions stores parsed flags and targets for the host command.
 
 parseHostArgs parses flags and positional IP argument(s) for the host command.
 
-### `runHost()`
+### `runHostWithIO()`
 
-runHost fetches and prints details for one IP or many via --input.
+runHostWithIO fetches and prints details for one IP or many via --input.
 
 ### `runInfo()`
 
@@ -262,13 +261,13 @@ internetDBOptions stores parsed flags and targets for the internetdb command.
 
 parseInternetDBArgs parses flags and target IP(s) for the internetdb command.
 
-### `runInternetDB()`
+### `runInternetDBWithIO()`
 
-runInternetDB queries Shodan InternetDB for one or more IPs without requiring an API key.
+runInternetDBWithIO queries Shodan InternetDB for one or more IPs without an API key.
 
-### `runScan()`
+### `runScanWithIO()`
 
-runScan dispatches on-demand scan subcommands: submit, status, list.
+runScanWithIO dispatches on-demand scan subcommands: submit, status, list.
 
 ### `searchOptions`
 
@@ -296,9 +295,8 @@ retryBase is the base delay for fetchPageWithRetry (pass 0 in tests).
 
 ### `validateOutPath()`
 
-validateOutPath returns an error if the path contains ".." traversal components.
-Both absolute paths (e.g. /tmp/results.json) and relative paths are accepted;
-only upward traversal above the current directory is rejected.
+validateOutPath rejects relative paths that climb above the current directory.
+Absolute paths (e.g. /tmp/results.json) and other relative paths are accepted.
 
 ### `writeJSON()`
 
@@ -331,10 +329,6 @@ formatFacetsText prints aggregated facet buckets in sorted facet-name order.
 ### `formatLine()`
 
 formatLine builds one readable console row for search results.
-
-### `formatTSVLine()`
-
-formatTSVLine renders one host row as tab-separated values for script-friendly output.
 
 ### `sleepContext()`
 
@@ -427,6 +421,7 @@ NewClient returns a Client with a 30 s HTTP timeout.
 | `HostHTTP` | `api/host.go` | HostHTTP is a small subset of HTTP metadata returned by Shodan. |
 | `Meta` | `api/host.go` | Meta stores scan metadata embedded under _shodan. |
 | `Host` | `api/host.go` | Host represents one service banner/record returned by search and lookup APIs. |
+| `VulnList` | `api/host.go` | VulnList holds vulnerability IDs. Host lookups return them as an array, while |
 | `HostOptions` | `api/host.go` | HostOptions configures optional query parameters for host lookups. |
 | `FacetCount` | `api/host.go` | FacetCount represents one bucket in aggregated facet results. |
 | `SearchResult` | `api/host.go` | SearchResult is the paginated response returned by host search. |
@@ -475,6 +470,11 @@ Meta stores scan metadata embedded under _shodan.
 ### `Host`
 
 Host represents one service banner/record returned by search and lookup APIs.
+
+### `VulnList`
+
+VulnList holds vulnerability IDs. Host lookups return them as an array, while
+search banners return an object keyed by ID; both forms decode into a list.
 
 ### `HostOptions`
 
@@ -629,36 +629,30 @@ ListScans returns the list of on-demand scans previously submitted by the accoun
 
 | Symbol | Source | Description |
 |--------|--------|-------------|
-| `runAlertWithIO()` | `cmd_alert.go` | _No description provided._ |
-| `runAlertList()` | `cmd_alert.go` | _No description provided._ |
-| `runAlertInfo()` | `cmd_alert.go` | _No description provided._ |
-| `runAlertCreate()` | `cmd_alert.go` | _No description provided._ |
-| `runAlertDelete()` | `cmd_alert.go` | _No description provided._ |
-| `formatAlertText()` | `cmd_alert.go` | _No description provided._ |
-| `parseBatchLookupArgs()` | `cmd_dns.go` | _No description provided._ |
-| `runResolveWithIO()` | `cmd_dns.go` | _No description provided._ |
-| `runReverseWithIO()` | `cmd_dns.go` | _No description provided._ |
-| `runHostWithIO()` | `cmd_host.go` | _No description provided._ |
-| `formatHostText()` | `cmd_host.go` | _No description provided._ |
-| `simpleFormatOptions` | `cmd_info.go` | _No description provided._ |
-| `parseSimpleFormatArgs()` | `cmd_info.go` | _No description provided._ |
-| `runInternetDBWithIO()` | `cmd_internetdb.go` | _No description provided._ |
-| `formatInternetDBText()` | `cmd_internetdb.go` | _No description provided._ |
-| `runScanWithIO()` | `cmd_scan.go` | _No description provided._ |
-| `runScanSubmit()` | `cmd_scan.go` | _No description provided._ |
-| `runScanStatus()` | `cmd_scan.go` | _No description provided._ |
-| `runScanList()` | `cmd_scan.go` | _No description provided._ |
+| `runAlertList()` | `cmd_alert.go` | runAlertList prints all network alerts on the account. |
+| `runAlertInfo()` | `cmd_alert.go` | runAlertInfo prints one network alert by ID. |
+| `runAlertCreate()` | `cmd_alert.go` | runAlertCreate creates a network alert for IPs or CIDR ranges from args and/or --input. |
+| `runAlertDelete()` | `cmd_alert.go` | runAlertDelete removes one network alert by ID. |
+| `formatAlertText()` | `cmd_alert.go` | formatAlertText prints alert details in text form. |
+| `parseBatchLookupArgs()` | `cmd_dns.go` | parseBatchLookupArgs parses flags and targets shared by resolve and reverse. |
+| `formatHostText()` | `cmd_host.go` | formatHostText prints host lookup details in text form. |
+| `simpleFormatOptions` | `cmd_info.go` | simpleFormatOptions stores flags for commands that only take --format and --out. |
+| `parseSimpleFormatArgs()` | `cmd_info.go` | parseSimpleFormatArgs parses --format and --out, rejecting positional arguments. |
+| `formatInternetDBText()` | `cmd_internetdb.go` | formatInternetDBText prints an InternetDB record in text form. |
+| `runScanSubmit()` | `cmd_scan.go` | runScanSubmit submits IPs or CIDR ranges for scanning (consumes scan credits). |
+| `runScanStatus()` | `cmd_scan.go` | runScanStatus prints the status of one scan by ID. |
+| `runScanList()` | `cmd_scan.go` | runScanList prints previously submitted scans. |
 | `normalizeFormat()` | `format.go` | normalizeFormat validates raw against the allowed output format list. |
-| `normalizeSearchFormat()` | `format.go` | normalizeSearchFormat validates and canonicalizes supported search output formats. |
 | `splitFacetsFlag()` | `format.go` | splitFacetsFlag splits a comma-separated facets argument into trimmed non-empty entries. |
 | `formatIntSlice()` | `format.go` | formatIntSlice joins integers with commas for tabular output. |
 | `nextFlagValue()` | `format.go` | nextFlagValue advances i and returns the argument value following a CLI flag. |
-| `parseInputFlagArgs()` | `format.go` | parseInputFlagArgs parses optional --input/-input while preserving positional args. |
 | `dedupeValues()` | `format.go` | dedupeValues removes duplicate items while preserving first-seen order. |
 | `readInputValues()` | `format.go` | readInputValues reads newline-separated values from a file or stdin ("-"). |
 | `sanitizeTSVField()` | `format.go` | sanitizeTSVField strips tabs and newlines so TSV columns stay well-formed. |
+| `batchError()` | `format.go` | batchError returns the error that stopped a batch: the first one that is not a |
 | `init()` | `main.go` | init builds the CLI usage text using the current binary name. |
-| `mainExit()` | `main.go` | _No description provided._ |
+| `mainExit()` | `main.go` | mainExit runs the CLI with signal handling and returns the process exit code. |
+| `UnmarshalJSON()` | `api/host.go` | UnmarshalJSON accepts either an array of IDs or an object keyed by ID (sorted). |
 | `ValueString()` | `api/host.go` | ValueString returns the facet bucket value formatted as a string. |
 | `joinFacets()` | `api/host.go` | joinFacets normalizes facet specifications (e.g. "country", "org:10") into a |
 | `Error()` | `api/shodan.go` | Error formats the HTTP status and optional Shodan error message. |
@@ -672,89 +666,61 @@ ListScans returns the list of on-demand scans previously submitted by the accoun
 | `doDelete()` | `api/shodan.go` | doDelete performs a DELETE request to the Shodan API. |
 | `doRequestJSON()` | `api/shodan.go` | doRequestJSON executes an HTTP request, normalizes Shodan API errors, and optionally decodes JSON. |
 
-### `runAlertWithIO()`
-
-_No comment provided._
-
 ### `runAlertList()`
 
-_No comment provided._
+runAlertList prints all network alerts on the account.
 
 ### `runAlertInfo()`
 
-_No comment provided._
+runAlertInfo prints one network alert by ID.
 
 ### `runAlertCreate()`
 
-_No comment provided._
+runAlertCreate creates a network alert for IPs or CIDR ranges from args and/or --input.
 
 ### `runAlertDelete()`
 
-_No comment provided._
+runAlertDelete removes one network alert by ID.
 
 ### `formatAlertText()`
 
-_No comment provided._
+formatAlertText prints alert details in text form.
 
 ### `parseBatchLookupArgs()`
 
-_No comment provided._
-
-### `runResolveWithIO()`
-
-_No comment provided._
-
-### `runReverseWithIO()`
-
-_No comment provided._
-
-### `runHostWithIO()`
-
-_No comment provided._
+parseBatchLookupArgs parses flags and targets shared by resolve and reverse.
 
 ### `formatHostText()`
 
-_No comment provided._
+formatHostText prints host lookup details in text form.
 
 ### `simpleFormatOptions`
 
-_No comment provided._
+simpleFormatOptions stores flags for commands that only take --format and --out.
 
 ### `parseSimpleFormatArgs()`
 
-_No comment provided._
-
-### `runInternetDBWithIO()`
-
-_No comment provided._
+parseSimpleFormatArgs parses --format and --out, rejecting positional arguments.
 
 ### `formatInternetDBText()`
 
-_No comment provided._
-
-### `runScanWithIO()`
-
-_No comment provided._
+formatInternetDBText prints an InternetDB record in text form.
 
 ### `runScanSubmit()`
 
-_No comment provided._
+runScanSubmit submits IPs or CIDR ranges for scanning (consumes scan credits).
 
 ### `runScanStatus()`
 
-_No comment provided._
+runScanStatus prints the status of one scan by ID.
 
 ### `runScanList()`
 
-_No comment provided._
+runScanList prints previously submitted scans.
 
 ### `normalizeFormat()`
 
 normalizeFormat validates raw against the allowed output format list.
-
-### `normalizeSearchFormat()`
-
-normalizeSearchFormat validates and canonicalizes supported search output formats.
 
 ### `splitFacetsFlag()`
 
@@ -767,10 +733,6 @@ formatIntSlice joins integers with commas for tabular output.
 ### `nextFlagValue()`
 
 nextFlagValue advances i and returns the argument value following a CLI flag.
-
-### `parseInputFlagArgs()`
-
-parseInputFlagArgs parses optional --input/-input while preserving positional args.
 
 ### `dedupeValues()`
 
@@ -785,13 +747,22 @@ Empty lines and lines starting with "#" are ignored.
 
 sanitizeTSVField strips tabs and newlines so TSV columns stay well-formed.
 
+### `batchError()`
+
+batchError returns the error that stopped a batch: the first one that is not a
+cancellation, so that the failure which canceled the other workers is reported.
+
 ### `init()`
 
 init builds the CLI usage text using the current binary name.
 
 ### `mainExit()`
 
-_No comment provided._
+mainExit runs the CLI with signal handling and returns the process exit code.
+
+### `UnmarshalJSON()`
+
+UnmarshalJSON accepts either an array of IDs or an object keyed by ID (sorted).
 
 ### `ValueString()`
 

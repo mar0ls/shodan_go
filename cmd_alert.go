@@ -4,18 +4,13 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 
 	shodan "github.com/mar0ls/shodan_go/api"
 )
 
-// runAlert dispatches network alert subcommands: list, info, create, delete.
-func runAlert(ctx context.Context, s *shodan.Client, args []string, w io.Writer) error {
-	return runAlertWithIO(ctx, s, args, os.Stdin, w)
-}
-
+// runAlertWithIO dispatches network alert subcommands: list, info, create, delete.
 func runAlertWithIO(ctx context.Context, s *shodan.Client, args []string, stdin io.Reader, w io.Writer) error {
 	if len(args) == 0 {
 		return fmt.Errorf("missing alert subcommand: list, info, create, or delete")
@@ -36,6 +31,7 @@ func runAlertWithIO(ctx context.Context, s *shodan.Client, args []string, stdin 
 	}
 }
 
+// runAlertList prints all network alerts on the account.
 func runAlertList(ctx context.Context, s *shodan.Client, args []string, w io.Writer) error {
 	opts, err := parseSimpleFormatArgs("alert list", args)
 	if err != nil {
@@ -75,6 +71,7 @@ func runAlertList(ctx context.Context, s *shodan.Client, args []string, w io.Wri
 	return nil
 }
 
+// runAlertInfo prints one network alert by ID.
 func runAlertInfo(ctx context.Context, s *shodan.Client, args []string, w io.Writer) error {
 	opts := simpleFormatOptions{Format: formatText}
 	var positional []string
@@ -147,6 +144,7 @@ func runAlertInfo(ctx context.Context, s *shodan.Client, args []string, w io.Wri
 	return nil
 }
 
+// runAlertCreate creates a network alert for IPs or CIDR ranges from args and/or --input.
 func runAlertCreate(ctx context.Context, s *shodan.Client, args []string, stdin io.Reader, w io.Writer) error {
 	var (
 		name       string
@@ -280,6 +278,7 @@ func runAlertCreate(ctx context.Context, s *shodan.Client, args []string, stdin 
 	return nil
 }
 
+// runAlertDelete removes one network alert by ID.
 func runAlertDelete(ctx context.Context, s *shodan.Client, args []string, w io.Writer) error {
 	if len(args) == 0 {
 		return fmt.Errorf("missing alert ID, e.g. alert delete <id>")
@@ -298,6 +297,7 @@ func runAlertDelete(ctx context.Context, s *shodan.Client, args []string, w io.W
 	return nil
 }
 
+// formatAlertText prints alert details in text form.
 func formatAlertText(w io.Writer, alert *shodan.Alert) {
 	_, _ = fmt.Fprintf(w, "ID:      %s\n", alert.ID)
 	_, _ = fmt.Fprintf(w, "Name:    %s\n", alert.Name)

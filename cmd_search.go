@@ -56,7 +56,7 @@ type searchOutput struct {
 
 // parseSearchArgs accepts flags in any order, then treats remaining tokens as query text.
 func parseSearchArgs(args []string) (searchOptions, error) {
-	opts := searchOptions{Page: 1, Format: searchFormatText}
+	opts := searchOptions{Page: 1, Format: formatText}
 	queryParts := make([]string, 0)
 
 	for i := 0; i < len(args); i++ {
@@ -116,7 +116,7 @@ func parseSearchArgs(args []string) (searchOptions, error) {
 			if err != nil {
 				return opts, err
 			}
-			format, err := normalizeSearchFormat(val)
+			format, err := normalizeFormat(val, formatText, formatJSON, formatNDJSON, formatTSV, formatCSV)
 			if err != nil {
 				return opts, err
 			}
@@ -124,7 +124,7 @@ func parseSearchArgs(args []string) (searchOptions, error) {
 
 		case strings.HasPrefix(arg, "--format=") || strings.HasPrefix(arg, "-format="):
 			formatValue := strings.TrimPrefix(strings.TrimPrefix(arg, "--format="), "-format=")
-			format, err := normalizeSearchFormat(formatValue)
+			format, err := normalizeFormat(formatValue, formatText, formatJSON, formatNDJSON, formatTSV, formatCSV)
 			if err != nil {
 				return opts, err
 			}
@@ -248,7 +248,7 @@ func runSearch(ctx context.Context, s *shodan.Client, args []string, w io.Writer
 			return err
 		}
 	}
-	printHeaders := opts.Format == searchFormatText && !opts.NoHeader
+	printHeaders := opts.Format == formatText && !opts.NoHeader
 
 	startPage := opts.Page
 
@@ -351,25 +351,25 @@ func runSearch(ctx context.Context, s *shodan.Client, args []string, w io.Writer
 	}
 
 	switch opts.Format {
-	case searchFormatText:
+	case formatText:
 		for _, host := range matches {
 			_, _ = fmt.Fprintln(w, formatLine(host))
 		}
 		if !opts.NoHeader && len(first.Facets) > 0 {
 			formatFacetsText(w, first.Facets)
 		}
-	case searchFormatJSON:
+	case formatJSON:
 		if err := writeJSON(w, payload); err != nil {
 			return err
 		}
-	case searchFormatNDJSON:
+	case formatNDJSON:
 		encoder := json.NewEncoder(w)
 		for _, host := range matches {
 			if err := encoder.Encode(host); err != nil {
 				return fmt.Errorf("encode ndjson: %w", err)
 			}
 		}
-	case searchFormatTSV, searchFormatCSV:
+	case formatTSV, formatCSV:
 		fields := opts.Fields
 		if len(fields) == 0 {
 			fields = defaultSearchFields

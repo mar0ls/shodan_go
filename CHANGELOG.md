@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-12
+
 ### Added
 - `internetdb` command and `Client.GetInternetDB` for fast, free host enrichment via Shodan InternetDB (no API key or credits required).
 - `scan` command (`submit`, `status`, `list`) and `RequestScan`, `GetScanStatus`, `ListScans` API methods for on-demand scanning.
@@ -27,11 +29,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed unconditional credit header printing on `stdout` before `host`/`search` so pipes (`jq`, `awk`, CSV/JSON/NDJSON) receive clean output.
 
 ### Fixed
+- Fixed `host` never showing country or city (host lookups return them at the top level).
+- Fixed batch `host` and `internetdb` lookups with `--concurrency` reporting `context canceled` instead of the error that stopped them.
 - Fixed `search --page N --all` ignoring `--page N` and restarting from page 1.
 - Fixed malformed `facets` query formatting in `CountHosts` and numeric facet decoding (`port`).
 - Made retries skip non-retryable 4xx errors and made inter-page pauses/retries honor `context.Context` and `Ctrl+C` (preserving partial results).
 
-## [1.0.2] - 2026-06-23
+## [1.1.0] - 2026-06-23
+
+### Changed
+- Slimmed the README and moved scripting recipes to `docs/RECIPES.md`.
+
+### Removed
+- Removed unused compatibility aliases.
+
+## [1.0.2] - 2026-06-22
 
 ### Fixed
 - Validated exact argument count for `host` and `dns` commands and added regression tests.
@@ -42,7 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Excluded `gosec` G703/G704 taint false positives in CI linting.
 
-## [1.0.0] - 2026-06-13
+## [1.0.0] - 2026-04-05
 
 ### Added
 - Initial release with `host`, `search`, `count`, `dns`, `resolve`, `reverse`, and `myip` commands and cross-platform release archives.

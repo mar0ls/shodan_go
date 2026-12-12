@@ -3,7 +3,9 @@ package shodan
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -56,7 +58,7 @@ type Host struct {
 	Hash      int64           `json:"hash"`
 	CPE       []string        `json:"cpe"`
 	Tags      []string        `json:"tags,omitempty"`
-	Vulns     []string        `json:"vulns,omitempty"`
+	Vulns     VulnList        `json:"vulns,omitempty"`
 	Timestamp string          `json:"timestamp"`
 	Hostnames []string        `json:"hostnames"`
 	Domains   []string        `json:"domains"`
@@ -66,6 +68,25 @@ type Host struct {
 	Data      json.RawMessage `json:"data"`  // string in search, array in host lookup
 	Port      int             `json:"port"`  // single port in search results
 	Ports     []int           `json:"ports"` // all open ports in host lookup
+}
+
+// VulnList holds vulnerability IDs. Host lookups return them as an array, while
+// search banners return an object keyed by ID; both forms decode into a list.
+type VulnList []string
+
+// UnmarshalJSON accepts either an array of IDs or an object keyed by ID (sorted).
+func (v *VulnList) UnmarshalJSON(data []byte) error {
+	var list []string
+	if err := json.Unmarshal(data, &list); err == nil {
+		*v = list
+		return nil
+	}
+	var byID map[string]json.RawMessage
+	if err := json.Unmarshal(data, &byID); err != nil {
+		return err
+	}
+	*v = slices.Sorted(maps.Keys(byID))
+	return nil
 }
 
 // HostOptions configures optional query parameters for host lookups.
@@ -144,11 +165,18 @@ func (s *Client) GetHostByIPWithOptions(ctx context.Context, ip string, opts Hos
 		v.Set("minify", "true")
 	}
 
-	var ret Host
+	// Unlike search banners, host lookups return geo fields at the top level.
+	var ret struct {
+		Host
+		HostLocation
+	}
 	if err := s.doJSON(ctx, "GetHostByIP "+ip, "/shodan/host/"+url.PathEscape(ip), v, &ret); err != nil {
 		return nil, err
 	}
-	return &ret, nil
+	if ret.Location == (HostLocation{}) {
+		ret.Location = ret.HostLocation
+	}
+	return &ret.Host, nil
 }
 
 // CountResult holds the total number of results for a search query.

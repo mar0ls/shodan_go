@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 
@@ -124,11 +123,7 @@ func parseInternetDBArgs(args []string) (internetDBOptions, error) {
 	return opts, nil
 }
 
-// runInternetDB queries Shodan InternetDB for one or more IPs without requiring an API key.
-func runInternetDB(ctx context.Context, s *shodan.Client, args []string, w io.Writer) error {
-	return runInternetDBWithIO(ctx, s, args, os.Stdin, w, os.Stderr)
-}
-
+// runInternetDBWithIO queries Shodan InternetDB for one or more IPs without an API key.
 func runInternetDBWithIO(ctx context.Context, s *shodan.Client, args []string, stdin io.Reader, w, errW io.Writer) error {
 	opts, err := parseInternetDBArgs(args)
 	if err != nil {
@@ -159,16 +154,19 @@ func runInternetDBWithIO(ctx context.Context, s *shodan.Client, args []string, s
 		return s.GetInternetDB(callCtx, ip)
 	})
 
+	if !continueOnErr {
+		if err := batchError(ctx, errs); err != nil {
+			return err
+		}
+	}
+
 	hosts := make([]*shodan.InternetDBHost, 0, len(ips))
 	var lastErr error
 	for i := range ips {
 		if errs[i] != nil {
-			if continueOnErr {
-				lastErr = errs[i]
-				_, _ = fmt.Fprintf(errW, "warning: %v\n", errs[i])
-				continue
-			}
-			return errs[i]
+			lastErr = errs[i]
+			_, _ = fmt.Fprintf(errW, "warning: %v\n", errs[i])
+			continue
 		}
 		if results[i] != nil {
 			hosts = append(hosts, results[i])
@@ -231,6 +229,7 @@ func runInternetDBWithIO(ctx context.Context, s *shodan.Client, args []string, s
 	return nil
 }
 
+// formatInternetDBText prints an InternetDB record in text form.
 func formatInternetDBText(w io.Writer, host *shodan.InternetDBHost) {
 	_, _ = fmt.Fprintf(w, "IP:        %s\n", host.IP)
 	_, _ = fmt.Fprintf(w, "Ports:     %v\n", host.Ports)

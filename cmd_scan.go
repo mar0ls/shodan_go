@@ -4,17 +4,12 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	shodan "github.com/mar0ls/shodan_go/api"
 )
 
-// runScan dispatches on-demand scan subcommands: submit, status, list.
-func runScan(ctx context.Context, s *shodan.Client, args []string, w io.Writer) error {
-	return runScanWithIO(ctx, s, args, os.Stdin, w)
-}
-
+// runScanWithIO dispatches on-demand scan subcommands: submit, status, list.
 func runScanWithIO(ctx context.Context, s *shodan.Client, args []string, stdin io.Reader, w io.Writer) error {
 	if len(args) == 0 {
 		return fmt.Errorf("missing scan subcommand: submit, status, or list")
@@ -33,6 +28,7 @@ func runScanWithIO(ctx context.Context, s *shodan.Client, args []string, stdin i
 	}
 }
 
+// runScanSubmit submits IPs or CIDR ranges for scanning (consumes scan credits).
 func runScanSubmit(ctx context.Context, s *shodan.Client, args []string, stdin io.Reader, w io.Writer) error {
 	opts := batchLookupOptions{Format: formatText}
 	for i := 0; i < len(args); i++ {
@@ -133,6 +129,7 @@ func runScanSubmit(ctx context.Context, s *shodan.Client, args []string, stdin i
 	return nil
 }
 
+// runScanStatus prints the status of one scan by ID.
 func runScanStatus(ctx context.Context, s *shodan.Client, args []string, w io.Writer) error {
 	opts := simpleFormatOptions{Format: formatText}
 	var positional []string
@@ -212,6 +209,7 @@ func runScanStatus(ctx context.Context, s *shodan.Client, args []string, w io.Wr
 	return nil
 }
 
+// runScanList prints previously submitted scans.
 func runScanList(ctx context.Context, s *shodan.Client, args []string, w io.Writer) error {
 	opts, err := parseSimpleFormatArgs("scan list", args)
 	if err != nil {

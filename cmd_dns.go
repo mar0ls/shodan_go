@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 
@@ -177,6 +176,7 @@ type batchLookupOptions struct {
 	Positional []string
 }
 
+// parseBatchLookupArgs parses flags and targets shared by resolve and reverse.
 func parseBatchLookupArgs(args []string) (batchLookupOptions, error) {
 	opts := batchLookupOptions{Format: formatText}
 	for i := 0; i < len(args); i++ {
@@ -238,11 +238,7 @@ func parseBatchLookupArgs(args []string) (batchLookupOptions, error) {
 	return opts, nil
 }
 
-// runResolve resolves hostnames to IP addresses from args and/or --input.
-func runResolve(ctx context.Context, s *shodan.Client, args []string, w io.Writer) error {
-	return runResolveWithIO(ctx, s, args, os.Stdin, w)
-}
-
+// runResolveWithIO resolves hostnames to IP addresses from args and/or --input.
 func runResolveWithIO(ctx context.Context, s *shodan.Client, args []string, stdin io.Reader, w io.Writer) error {
 	opts, err := parseBatchLookupArgs(args)
 	if err != nil {
@@ -305,11 +301,7 @@ func runResolveWithIO(ctx context.Context, s *shodan.Client, args []string, stdi
 	return nil
 }
 
-// runReverse performs reverse DNS lookup for IPs from args and/or --input.
-func runReverse(ctx context.Context, s *shodan.Client, args []string, w io.Writer) error {
-	return runReverseWithIO(ctx, s, args, os.Stdin, w)
-}
-
+// runReverseWithIO performs reverse DNS lookup for IPs from args and/or --input.
 func runReverseWithIO(ctx context.Context, s *shodan.Client, args []string, stdin io.Reader, w io.Writer) error {
 	opts, err := parseBatchLookupArgs(args)
 	if err != nil {

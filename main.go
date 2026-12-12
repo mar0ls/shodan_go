@@ -165,6 +165,7 @@ func main() {
 	os.Exit(mainExit())
 }
 
+// mainExit runs the CLI with signal handling and returns the process exit code.
 func mainExit() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

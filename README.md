@@ -12,7 +12,7 @@ A fast, zero-dependency command-line interface and Go client for the Shodan API.
 ## Overview
 
 `shodan_go` exposes common Shodan endpoints through a single binary (and an importable Go client at `github.com/mar0ls/shodan_go/api`):
-host lookup, paginated search, facet aggregations, count, DNS records, hostname resolution, reverse DNS, account info, and your public IP.
+InternetDB and host lookup, paginated search, facet aggregations, count, DNS records, hostname resolution, reverse DNS, on-demand scans, network alerts, account info, and your public IP.
 
 ## Features
 
@@ -29,8 +29,8 @@ host lookup, paginated search, facet aggregations, count, DNS records, hostname 
 ## Requirements
 
 - Go 1.25 or newer (to install or build from source)
-- A Shodan API key
-- Network access to `https://api.shodan.io`
+- A Shodan API key (not needed for `internetdb`)
+- Network access to `https://api.shodan.io` (and `https://internetdb.shodan.io` for `internetdb`)
 
 ## Installation
 
@@ -39,6 +39,8 @@ host lookup, paginated search, facet aggregations, count, DNS records, hostname 
 ```bash
 go install github.com/mar0ls/shodan_go@latest
 ```
+
+This installs the binary as `shodan_go`; the examples below use the release name `shodan-go`.
 
 ### Pre-built binary
 
@@ -67,7 +69,7 @@ make build
 ## Configuration
 
 Set your API key via environment variable. The CLI exits with an error if it is
-not set (except for `--help` and `--version`).
+not set (except for `internetdb`, `--help`, and `--version`).
 
 ```bash
 export SHODAN_API_KEY="your_api_key"
@@ -101,16 +103,16 @@ export SHODAN_API_KEY="your_api_key"
 
 | Option | Supported commands | Description |
 |---|---|---|
-| `--format F` | all API commands | Output format: `text`, `json`, plus `ndjson`/`tsv`/`csv` (`search`, `host`, `internetdb`) and `tsv` (`resolve`, `reverse`) |
+| `--format F` | all API commands except `alert delete` | Output format: `text`, `json`, plus `ndjson`/`tsv`/`csv` (`search`, `host`, `internetdb`) and `tsv` (`resolve`, `reverse`) |
 | `--fields LIST` | `search`, `host`, `internetdb` | Custom comma-separated columns for `tsv`/`csv` output |
-| `--out <file>` | all API commands | Write JSON output to a file (relative or absolute path) |
-| `--input <file\|->` | `host`, `internetdb`, `resolve`, `reverse`, `scan`, `alert` | Read newline-separated targets from file or stdin (`#` comments ignored) |
+| `--out <file>` | all API commands except `alert delete` | Write JSON output to a file (relative or absolute path) |
+| `--input <file\|->` | `host`, `internetdb`, `resolve`, `reverse`, `scan submit`, `alert create` | Read newline-separated targets from file or stdin (`#` comments ignored) |
 | `--no-header` | `search`, `host`, `internetdb`, `resolve`, `reverse` | Suppress header/metadata lines in `text`/`tsv`/`csv` output |
 
 ### Command-specific options
 
 - **`internetdb`**: `--concurrency N` (default `4`), `--continue-on-error`, `--fields` (`ip,ports,hostnames,tags,vulns,cpes`)
-- **`host`**: `--concurrency N` (default `1`), `--history`, `--minify`, `--continue-on-error`, `--fields` (`ip_str,port,ports,transport,org,isp,asn,os,product,version,http_title,country,country_code,city,hostnames,domains,tags,vulns,timestamp`)
+- **`host`**: `--concurrency N` (default `1`), `--history`, `--minify`, `--continue-on-error`, `--fields` (`ip_str,port,ports,transport,org,isp,asn,os,product,version,http_title,country,country_code,city,hostnames,domains,tags,vulns,timestamp`; the per-service fields `port`, `transport`, `product`, `version`, `http_title`, `timestamp` are filled by `search` only)
 - **`search`**: `--page N` (start page; resumes when combined with `--all`), `--all`, `--max-pages N`, `--facets LIST`, `--fields`, `--fail-on-empty`, `--fail-on-partial`
 - **`count`**: `--facets LIST` (e.g. `country:10,port:5`)
 - **`dns`**: `--all-records` (paginate all API pages and remove the 50-record cap), `--max-pages N` (requires `--all-records`)
@@ -176,7 +178,7 @@ PowerShell, Makefile) live in [docs/RECIPES.md](docs/RECIPES.md).
 In `--all` mode the CLI applies these safeguards between pages:
 
 - **Rate-limit delay:** 1-second context-aware pause between page requests.
-- **Smart retries with backoff:** transient errors (`429 Too Many Requests`, `5xx`, and network failures) are retried up to 3 times (2 s, 4 s, 6 s, honoring `Retry-After`). Permanent errors (`400`, `401`, `403`, `404`) fail fast without wasted retries.
+- **Smart retries with backoff:** transient errors (`429 Too Many Requests`, `5xx`, and network failures) get up to 3 attempts (waiting 2 s, then 4 s, or longer if `Retry-After` asks for it). Permanent errors (`400`, `401`, `403`, `404`) fail fast without wasted retries.
 - **Partial results preserved:** if a later page fails or you press `Ctrl+C`, pages fetched so far are still printed and saved to `--out`.
 - **Resume support:** on failure or interruption, re-run with `--page N --all` to resume from page `N`.
 
@@ -240,7 +242,7 @@ make docs
 ./scripts/build.ps1 -Target local
 ```
 
-Test coverage sits around 90% across both the CLI and `api` packages.
+Test coverage is above 80% for the CLI and above 90% for the `api` package.
 
 ## Project structure
 
@@ -251,6 +253,9 @@ Test coverage sits around 90% across both the CLI and `api` packages.
 │   ├── shodan.go        # Client, Options, APIError, doJSON, sanitizeErr
 │   ├── api.go           # GetAPIInfo
 │   ├── host.go          # SearchHosts, GetHostByIP*, CountHosts, host & facet types
+│   ├── internetdb.go    # GetInternetDB
+│   ├── scan.go          # RequestScan, GetScanStatus, ListScans
+│   ├── alert.go         # ListAlerts, GetAlert, CreateAlert, DeleteAlert
 │   ├── dns.go           # GetDomain*, ResolveHostnames, ReverseIPs, MyIP
 │   └── *_test.go        # httptest-based API tests
 ├── docs/                # Generated reference + scripting recipes
@@ -262,8 +267,12 @@ Test coverage sits around 90% across both the CLI and `api` packages.
 ├── cmd_count.go         # count command
 ├── cmd_dns.go           # dns, resolve, reverse commands
 ├── cmd_info.go          # info, myip, version helpers
+├── cmd_internetdb.go    # internetdb command
+├── cmd_scan.go          # scan command
+├── cmd_alert.go         # alert command
 ├── main_test.go         # Core CLI unit tests
 ├── cli_features_test.go # Feature, resume, cancellation, and parser unit tests
+├── endpoints_cli_test.go # internetdb, scan, and alert CLI tests
 ├── Makefile             # Dev & query shortcuts
 └── go.mod
 ```

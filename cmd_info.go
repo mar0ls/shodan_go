@@ -9,11 +9,13 @@ import (
 	shodan "github.com/mar0ls/shodan_go/api"
 )
 
+// simpleFormatOptions stores flags for commands that only take --format and --out.
 type simpleFormatOptions struct {
 	Format string
 	Out    string
 }
 
+// parseSimpleFormatArgs parses --format and --out, rejecting positional arguments.
 func parseSimpleFormatArgs(cmdName string, args []string) (simpleFormatOptions, error) {
 	opts := simpleFormatOptions{Format: formatText}
 	for i := 0; i < len(args); i++ {

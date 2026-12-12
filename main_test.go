@@ -27,92 +27,92 @@ func TestParseSearchArgs(t *testing.T) {
 		{
 			name: "simple query",
 			args: []string{"apache"},
-			want: searchOptions{Page: 1, Format: searchFormatText, Query: "apache"},
+			want: searchOptions{Page: 1, Format: formatText, Query: "apache"},
 		},
 		{
 			name: "multi-word query",
 			args: []string{"apache", "country:PL"},
-			want: searchOptions{Page: 1, Format: searchFormatText, Query: "apache country:PL"},
+			want: searchOptions{Page: 1, Format: formatText, Query: "apache country:PL"},
 		},
 		{
 			name: "--page flag",
 			args: []string{"--page", "3", "nginx"},
-			want: searchOptions{Page: 3, Format: searchFormatText, Query: "nginx"},
+			want: searchOptions{Page: 3, Format: formatText, Query: "nginx"},
 		},
 		{
 			name: "-page flag",
 			args: []string{"-page", "2", "nginx"},
-			want: searchOptions{Page: 2, Format: searchFormatText, Query: "nginx"},
+			want: searchOptions{Page: 2, Format: formatText, Query: "nginx"},
 		},
 		{
 			name: "--page=N form",
 			args: []string{"--page=5", "nginx"},
-			want: searchOptions{Page: 5, Format: searchFormatText, Query: "nginx"},
+			want: searchOptions{Page: 5, Format: formatText, Query: "nginx"},
 		},
 		{
 			name: "--all flag",
 			args: []string{"--all", "nginx"},
-			want: searchOptions{Page: 1, All: true, Format: searchFormatText, Query: "nginx"},
+			want: searchOptions{Page: 1, All: true, Format: formatText, Query: "nginx"},
 		},
 		{
 			name: "--max-pages flag",
 			args: []string{"--all", "--max-pages", "2", "nginx"},
-			want: searchOptions{Page: 1, All: true, MaxPages: 2, Format: searchFormatText, Query: "nginx"},
+			want: searchOptions{Page: 1, All: true, MaxPages: 2, Format: formatText, Query: "nginx"},
 		},
 		{
 			name: "--max-pages=value form",
 			args: []string{"--all", "--max-pages=3", "nginx"},
-			want: searchOptions{Page: 1, All: true, MaxPages: 3, Format: searchFormatText, Query: "nginx"},
+			want: searchOptions{Page: 1, All: true, MaxPages: 3, Format: formatText, Query: "nginx"},
 		},
 		{
 			name: "-all flag",
 			args: []string{"-all", "nginx"},
-			want: searchOptions{Page: 1, All: true, Format: searchFormatText, Query: "nginx"},
+			want: searchOptions{Page: 1, All: true, Format: formatText, Query: "nginx"},
 		},
 		{
 			name: "--out flag",
 			args: []string{"--out", "results.json", "nginx"},
-			want: searchOptions{Page: 1, Out: "results.json", Format: searchFormatText, Query: "nginx"},
+			want: searchOptions{Page: 1, Out: "results.json", Format: formatText, Query: "nginx"},
 		},
 		{
 			name: "--out=file form",
 			args: []string{"--out=data.json", "nginx"},
-			want: searchOptions{Page: 1, Out: "data.json", Format: searchFormatText, Query: "nginx"},
+			want: searchOptions{Page: 1, Out: "data.json", Format: formatText, Query: "nginx"},
 		},
 		{
 			name: "flags combined",
 			args: []string{"--all", "--out", "r.json", "--page", "2", "nginx"},
-			want: searchOptions{Page: 2, All: true, Out: "r.json", Format: searchFormatText, Query: "nginx"},
+			want: searchOptions{Page: 2, All: true, Out: "r.json", Format: formatText, Query: "nginx"},
 		},
 		{
 			name: "query before flags",
 			args: []string{"nginx", "--page", "7"},
-			want: searchOptions{Page: 7, Format: searchFormatText, Query: "nginx"},
+			want: searchOptions{Page: 7, Format: formatText, Query: "nginx"},
 		},
 		{
 			name: "--format flag",
 			args: []string{"--format", "json", "nginx"},
-			want: searchOptions{Page: 1, Format: searchFormatJSON, Query: "nginx"},
+			want: searchOptions{Page: 1, Format: formatJSON, Query: "nginx"},
 		},
 		{
 			name: "--format=value form",
 			args: []string{"--format=ndjson", "nginx"},
-			want: searchOptions{Page: 1, Format: searchFormatNDJSON, Query: "nginx"},
+			want: searchOptions{Page: 1, Format: formatNDJSON, Query: "nginx"},
 		},
 		{
 			name: "--no-header flag",
 			args: []string{"--no-header", "nginx"},
-			want: searchOptions{Page: 1, Format: searchFormatText, NoHeader: true, Query: "nginx"},
+			want: searchOptions{Page: 1, Format: formatText, NoHeader: true, Query: "nginx"},
 		},
 		{
 			name: "--fail-on-empty flag",
 			args: []string{"--fail-on-empty", "nginx"},
-			want: searchOptions{Page: 1, Format: searchFormatText, FailOnEmpty: true, Query: "nginx"},
+			want: searchOptions{Page: 1, Format: formatText, FailOnEmpty: true, Query: "nginx"},
 		},
 		{
 			name: "--fail-on-partial flag",
 			args: []string{"--all", "--fail-on-partial", "nginx"},
-			want: searchOptions{Page: 1, All: true, Format: searchFormatText, FailOnPartial: true, Query: "nginx"},
+			want: searchOptions{Page: 1, All: true, Format: formatText, FailOnPartial: true, Query: "nginx"},
 		},
 		{
 			name:    "missing query",
@@ -305,93 +305,6 @@ func TestValidateOutPath(t *testing.T) {
 	}
 }
 
-func TestParseInputFlagArgs(t *testing.T) {
-	tests := []struct {
-		name      string
-		args      []string
-		wantPos   []string
-		wantInput string
-		wantErr   bool
-	}{
-		{
-			name:    "positional only",
-			args:    []string{"8.8.8.8"},
-			wantPos: []string{"8.8.8.8"},
-		},
-		{
-			name:      "--input flag",
-			args:      []string{"--input", "ips.txt"},
-			wantInput: "ips.txt",
-		},
-		{
-			name:      "--input=value form",
-			args:      []string{"--input=ips.txt"},
-			wantInput: "ips.txt",
-		},
-		{
-			name:      "positional + --input",
-			args:      []string{"google.com", "--input", "hosts.txt"},
-			wantPos:   []string{"google.com"},
-			wantInput: "hosts.txt",
-		},
-		{
-			name:    "missing --input value",
-			args:    []string{"--input"},
-			wantErr: true,
-		},
-		{
-			name:    "multiple --input flags",
-			args:    []string{"--input", "a.txt", "--input", "b.txt"},
-			wantErr: true,
-		},
-		{
-			name:    "unknown flag",
-			args:    []string{"--bad"},
-			wantErr: true,
-		},
-		{
-			name:    "empty --input value (space form)",
-			args:    []string{"--input", ""},
-			wantErr: true,
-		},
-		{
-			name:    "empty --input= value",
-			args:    []string{"--input="},
-			wantErr: true,
-		},
-		{
-			name:    "duplicate --input= forms",
-			args:    []string{"--input=a.txt", "--input=b.txt"},
-			wantErr: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			gotPos, gotInput, err := parseInputFlagArgs(tt.args)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("parseInputFlagArgs() error = %v, wantErr %v", err, tt.wantErr)
-			}
-			if tt.wantErr {
-				return
-			}
-			if len(gotPos) != len(tt.wantPos) {
-				t.Errorf("positional = %v, want %v", gotPos, tt.wantPos)
-			} else {
-				for i := range gotPos {
-					if gotPos[i] != tt.wantPos[i] {
-						t.Errorf("positional = %v, want %v", gotPos, tt.wantPos)
-						break
-					}
-				}
-			}
-			if gotInput != tt.wantInput {
-				t.Errorf("input = %q, want %q", gotInput, tt.wantInput)
-			}
-		})
-	}
-}
-
 func TestReadInputValues(t *testing.T) {
 	t.Run("reads file, skips blanks/comments, and dedupes", func(t *testing.T) {
 		filePath := filepath.Join(t.TempDir(), "values.txt")
@@ -434,29 +347,6 @@ func TestDedupeValues(t *testing.T) {
 	want := []string{"a", "b", "c"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("dedupeValues() = %v, want %v", got, want)
-	}
-}
-
-func TestFormatTSVLine(t *testing.T) {
-	title := "Home\tPage\nLine"
-	host := shodan.Host{
-		IPString: "1.2.3.4",
-		Port:     443,
-		Org:      "Acme",
-		Product:  "nginx",
-		Version:  "1.25",
-		HTTP:     &shodan.HostHTTP{Title: &title},
-	}
-	got := formatTSVLine(host)
-	fields := strings.Split(got, "\t")
-	if len(fields) != 6 {
-		t.Fatalf("expected 6 tab-separated fields, got %d: %q", len(fields), got)
-	}
-	if fields[5] != "Home Page Line" {
-		t.Errorf("title not sanitized, got %q", fields[5])
-	}
-	if strings.ContainsAny(got, "\n\r") {
-		t.Errorf("output still contains newline characters: %q", got)
 	}
 }
 

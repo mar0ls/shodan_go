@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 
@@ -128,11 +127,7 @@ func parseHostArgs(args []string) (hostOptions, error) {
 	return opts, nil
 }
 
-// runHost fetches and prints details for one IP or many via --input.
-func runHost(ctx context.Context, s *shodan.Client, args []string, w io.Writer) error {
-	return runHostWithIO(ctx, s, args, os.Stdin, w, os.Stderr)
-}
-
+// runHostWithIO fetches and prints details for one IP or many via --input.
 func runHostWithIO(ctx context.Context, s *shodan.Client, args []string, stdin io.Reader, w, errW io.Writer) error {
 	opts, err := parseHostArgs(args)
 	if err != nil {
@@ -177,16 +172,19 @@ func runHostWithIO(ctx context.Context, s *shodan.Client, args []string, stdin i
 		return s.GetHostByIPWithOptions(callCtx, ip, apiOpts)
 	})
 
+	if !continueOnErr {
+		if err := batchError(ctx, errs); err != nil {
+			return err
+		}
+	}
+
 	hosts := make([]*shodan.Host, 0, len(ips))
 	var lastErr error
 	for i := range ips {
 		if errs[i] != nil {
-			if continueOnErr {
-				lastErr = errs[i]
-				_, _ = fmt.Fprintf(errW, "warning: %v\n", errs[i])
-				continue
-			}
-			return errs[i]
+			lastErr = errs[i]
+			_, _ = fmt.Fprintf(errW, "warning: %v\n", errs[i])
+			continue
 		}
 		if results[i] != nil {
 			hosts = append(hosts, results[i])
@@ -253,6 +251,7 @@ func runHostWithIO(ctx context.Context, s *shodan.Client, args []string, stdin i
 	return nil
 }
 
+// formatHostText prints host lookup details in text form.
 func formatHostText(w io.Writer, host *shodan.Host) {
 	_, _ = fmt.Fprintf(w, "IP:      %s\n", host.IPString)
 	_, _ = fmt.Fprintf(w, "Org:     %s\n", host.Org)

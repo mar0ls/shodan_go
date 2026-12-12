@@ -42,19 +42,18 @@ CATEGORIES = [
         ("func", "internetDBFieldValue"),
         ("func", "runConcurrent"),
         ("func", "formatLine"),
-        ("func", "formatTSVLine"),
         ("func", "formatFacetsText"),
         ("func", "sleepContext"),
         ("func", "fetchPageWithRetry"),
-        ("func", "runInternetDB"),
-        ("func", "runHost"),
+        ("func", "runInternetDBWithIO"),
+        ("func", "runHostWithIO"),
         ("func", "runSearch"),
         ("func", "runCount"),
         ("func", "runDNS"),
-        ("func", "runResolve"),
-        ("func", "runReverse"),
-        ("func", "runScan"),
-        ("func", "runAlert"),
+        ("func", "runResolveWithIO"),
+        ("func", "runReverseWithIO"),
+        ("func", "runScanWithIO"),
+        ("func", "runAlertWithIO"),
         ("func", "runInfo"),
         ("func", "runMyIP"),
         ("func", "formatVersion"),
@@ -81,6 +80,7 @@ CATEGORIES = [
         ("type", "Meta"),
         ("type", "Host"),
         ("type", "FacetCount"),
+        ("type", "VulnList"),
         ("type", "SearchResult"),
         ("type", "CountResult"),
         ("type", "DomainInfo"),
@@ -389,7 +389,7 @@ def render_md(package_docs: dict[str, list[str]], blocks: list[dict]):
         f.write("- Network errors are sanitized: the API key is **never** included in error messages.\n")
         f.write("- Search pagination uses 100 results per page; `--all` resumes from `--page N` and preserves partial results on error or `Ctrl+C`.\n")
         f.write("- Retries only trigger on transient errors (`429`, `5xx`, network failures) and respect `Retry-After`.\n")
-        f.write("- CLI exits early when `SHODAN_API_KEY` is missing (except for `--help` and `--version`).\n")
+        f.write("- CLI exits early when `SHODAN_API_KEY` is missing (except for `internetdb`, `--help`, and `--version`).\n")
         f.write("- `--out` path is sanitized: absolute paths and relative paths are allowed, but upward traversal (`..`) is rejected.\n\n")
         f.write("### Security notes\n\n")
         f.write("| Concern | Mitigation |\n")
