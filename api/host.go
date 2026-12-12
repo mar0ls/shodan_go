@@ -3,8 +3,6 @@ package shodan
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -57,6 +55,8 @@ type Host struct {
 	Transport string          `json:"transport"`
 	Hash      int64           `json:"hash"`
 	CPE       []string        `json:"cpe"`
+	Tags      []string        `json:"tags,omitempty"`
+	Vulns     []string        `json:"vulns,omitempty"`
 	Timestamp string          `json:"timestamp"`
 	Hostnames []string        `json:"hostnames"`
 	Domains   []string        `json:"domains"`
@@ -68,121 +68,123 @@ type Host struct {
 	Ports     []int           `json:"ports"` // all open ports in host lookup
 }
 
+// HostOptions configures optional query parameters for host lookups.
+type HostOptions struct {
+	History bool
+	Minify  bool
+}
+
 // FacetCount represents one bucket in aggregated facet results.
 type FacetCount struct {
-	Value string `json:"value"`
-	Count int    `json:"count"`
+	Value any `json:"value"`
+	Count int `json:"count"`
+}
+
+// ValueString returns the facet bucket value formatted as a string.
+func (f FacetCount) ValueString() string {
+	switch v := f.Value.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	case float64:
+		if v == float64(int64(v)) {
+			return strconv.FormatInt(int64(v), 10)
+		}
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	default:
+		b, err := json.Marshal(v)
+		if err != nil {
+			return ""
+		}
+		return string(b)
+	}
 }
 
 // SearchResult is the paginated response returned by host search.
 type SearchResult struct {
 	Matches []Host                  `json:"matches"`
 	Total   int                     `json:"total"`
-	Facets  map[string][]FacetCount `json:"facets"`
+	Facets  map[string][]FacetCount `json:"facets,omitempty"`
 }
 
-// SearchHosts runs /shodan/host/search with query and page number.
-func (s *Client) SearchHosts(ctx context.Context, query string, page int) (*SearchResult, error) {
+// SearchHosts runs /shodan/host/search with query, page number, and optional facets
+// (e.g. "country:10", "port:5").
+func (s *Client) SearchHosts(ctx context.Context, query string, page int, facets ...string) (*SearchResult, error) {
 	if page < 1 {
 		page = 1
 	}
 	v := url.Values{}
-	v.Set("key", s.apiKey)
 	v.Set("query", query)
 	v.Set("page", strconv.Itoa(page))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.baseURL+"/shodan/host/search?"+v.Encode(), nil)
-	if err != nil {
-		return nil, fmt.Errorf("SearchHosts: build request: %w", err)
-	}
-	res, err := s.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("SearchHosts: %w", sanitizeErr(err))
-	}
-	defer func() {
-		_ = res.Body.Close()
-	}()
-
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("SearchHosts: shodan API error: %s", res.Status)
+	if joined := joinFacets(facets); joined != "" {
+		v.Set("facets", joined)
 	}
 
 	var ret SearchResult
-	if err := json.NewDecoder(res.Body).Decode(&ret); err != nil {
-		return nil, fmt.Errorf("SearchHosts: decode response: %w", err)
+	if err := s.doJSON(ctx, "SearchHosts", "/shodan/host/search", v, &ret); err != nil {
+		return nil, err
 	}
-
 	return &ret, nil
 }
 
 // GetHostByIP fetches detailed host information for a specific IP.
 func (s *Client) GetHostByIP(ctx context.Context, ip string) (*Host, error) {
-	v := url.Values{"key": {s.apiKey}}
-	rawURL := s.baseURL + "/shodan/host/" + url.PathEscape(ip) + "?" + v.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("GetHostByIP %s: build request: %w", ip, err)
-	}
-	res, err := s.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("GetHostByIP %s: %w", ip, sanitizeErr(err))
-	}
-	defer func() {
-		_ = res.Body.Close()
-	}()
+	return s.GetHostByIPWithOptions(ctx, ip, HostOptions{})
+}
 
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GetHostByIP %s: shodan API error: %s", ip, res.Status)
+// GetHostByIPWithOptions fetches host information for a specific IP with optional
+// history and minify query parameters.
+func (s *Client) GetHostByIPWithOptions(ctx context.Context, ip string, opts HostOptions) (*Host, error) {
+	v := url.Values{}
+	if opts.History {
+		v.Set("history", "true")
+	}
+	if opts.Minify {
+		v.Set("minify", "true")
 	}
 
 	var ret Host
-	if err := json.NewDecoder(res.Body).Decode(&ret); err != nil {
-		return nil, fmt.Errorf("GetHostByIP %s: decode response: %w", ip, err)
+	if err := s.doJSON(ctx, "GetHostByIP "+ip, "/shodan/host/"+url.PathEscape(ip), v, &ret); err != nil {
+		return nil, err
 	}
-
 	return &ret, nil
 }
 
 // CountResult holds the total number of results for a search query.
 type CountResult struct {
 	Total  int                     `json:"total"`
-	Facets map[string][]FacetCount `json:"facets"`
+	Facets map[string][]FacetCount `json:"facets,omitempty"`
 }
 
 // CountHosts returns the number of results for a query without consuming query credits.
-// Optionally accepts facet names (e.g. "country", "org") to include aggregations.
+// Optionally accepts facet specifications (e.g. "country", "country:10", "port:5")
+// to include aggregations.
 func (s *Client) CountHosts(ctx context.Context, query string, facets ...string) (*CountResult, error) {
 	v := url.Values{}
-	v.Set("key", s.apiKey)
 	v.Set("query", query)
-	if len(facets) > 0 {
-		v.Set("facets", strconv.Itoa(len(facets))+":"+joinFacets(facets))
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.baseURL+"/shodan/host/count?"+v.Encode(), nil)
-	if err != nil {
-		return nil, fmt.Errorf("CountHosts: build request: %w", err)
-	}
-	res, err := s.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("CountHosts: %w", sanitizeErr(err))
-	}
-	defer func() { _ = res.Body.Close() }()
-
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("CountHosts: shodan API error: %s", res.Status)
+	if joined := joinFacets(facets); joined != "" {
+		v.Set("facets", joined)
 	}
 
 	var ret CountResult
-	if err := json.NewDecoder(res.Body).Decode(&ret); err != nil {
-		return nil, fmt.Errorf("CountHosts: decode response: %w", err)
+	if err := s.doJSON(ctx, "CountHosts", "/shodan/host/count", v, &ret); err != nil {
+		return nil, err
 	}
 	return &ret, nil
 }
 
-// joinFacets formats a slice of facet names for the API (comma-separated, each prefixed with count).
+// joinFacets normalizes facet specifications (e.g. "country", "org:10") into a
+// comma-separated Shodan facets query parameter.
 func joinFacets(facets []string) string {
-	prefixed := make([]string, len(facets))
-	for i, f := range facets {
-		prefixed[i] = "10:" + f
+	cleaned := make([]string, 0, len(facets))
+	for _, raw := range facets {
+		for _, part := range strings.Split(raw, ",") {
+			trimmed := strings.TrimSpace(part)
+			if trimmed != "" {
+				cleaned = append(cleaned, trimmed)
+			}
+		}
 	}
-	return strings.Join(prefixed, ",")
+	return strings.Join(cleaned, ",")
 }

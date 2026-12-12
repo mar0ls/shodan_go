@@ -1,13 +1,7 @@
 // Package shodan provides a small client for the Shodan API.
 package shodan
 
-import (
-	"context"
-	"encoding/json"
-	"fmt"
-	"net/http"
-	"net/url"
-)
+import "context"
 
 // APIInfo contains account credits and plan capabilities.
 type APIInfo struct {
@@ -21,26 +15,9 @@ type APIInfo struct {
 
 // GetAPIInfo returns account limits and subscription-related fields.
 func (s *Client) GetAPIInfo(ctx context.Context) (*APIInfo, error) {
-	v := url.Values{"key": {s.apiKey}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.baseURL+"/api-info?"+v.Encode(), nil)
-	if err != nil {
-		return nil, fmt.Errorf("GetAPIInfo: build request: %w", err)
-	}
-	res, err := s.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("GetAPIInfo: %w", sanitizeErr(err))
-	}
-	defer func() {
-		_ = res.Body.Close()
-	}()
-
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GetAPIInfo: shodan API error: %s", res.Status)
-	}
-
 	var ret APIInfo
-	if err := json.NewDecoder(res.Body).Decode(&ret); err != nil {
-		return nil, fmt.Errorf("GetAPIInfo: decode response: %w", err)
+	if err := s.doJSON(ctx, "GetAPIInfo", "/api-info", nil, &ret); err != nil {
+		return nil, err
 	}
 	return &ret, nil
 }
