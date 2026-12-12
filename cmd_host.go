@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	shodan "github.com/mar0ls/shodan_go/api"
@@ -15,16 +16,19 @@ import (
 type hostOptions struct {
 	Input           string
 	Format          string
+	Fields          []string
+	NoHeader        bool
 	Out             string
 	History         bool
 	Minify          bool
 	ContinueOnError bool
+	Concurrency     int
 	IPs             []string
 }
 
 // parseHostArgs parses flags and positional IP argument(s) for the host command.
 func parseHostArgs(args []string) (hostOptions, error) {
-	opts := hostOptions{Format: formatText}
+	opts := hostOptions{Format: formatText, Concurrency: 1}
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
@@ -53,18 +57,54 @@ func parseHostArgs(args []string) (hostOptions, error) {
 			if err != nil {
 				return opts, err
 			}
-			f, err := normalizeFormat(val, formatText, formatJSON, formatNDJSON)
+			f, err := normalizeFormat(val, formatText, formatJSON, formatNDJSON, formatTSV, formatCSV)
 			if err != nil {
 				return opts, err
 			}
 			opts.Format = f
 		case strings.HasPrefix(arg, "--format=") || strings.HasPrefix(arg, "-format="):
 			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--format="), "-format=")
-			f, err := normalizeFormat(raw, formatText, formatJSON, formatNDJSON)
+			f, err := normalizeFormat(raw, formatText, formatJSON, formatNDJSON, formatTSV, formatCSV)
 			if err != nil {
 				return opts, err
 			}
 			opts.Format = f
+		case arg == "--fields" || arg == "-fields":
+			val, err := nextFlagValue(args, &i, "--fields")
+			if err != nil {
+				return opts, err
+			}
+			fields, err := parseFieldsFlag(val, hostAllowedFields)
+			if err != nil {
+				return opts, err
+			}
+			opts.Fields = fields
+		case strings.HasPrefix(arg, "--fields=") || strings.HasPrefix(arg, "-fields="):
+			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--fields="), "-fields=")
+			fields, err := parseFieldsFlag(raw, hostAllowedFields)
+			if err != nil {
+				return opts, err
+			}
+			opts.Fields = fields
+		case arg == "--no-header" || arg == "-no-header":
+			opts.NoHeader = true
+		case arg == "--concurrency" || arg == "-concurrency":
+			val, err := nextFlagValue(args, &i, "--concurrency")
+			if err != nil {
+				return opts, err
+			}
+			n, err := strconv.Atoi(val)
+			if err != nil || n < 1 {
+				return opts, fmt.Errorf("--concurrency must be a number >= 1")
+			}
+			opts.Concurrency = n
+		case strings.HasPrefix(arg, "--concurrency=") || strings.HasPrefix(arg, "-concurrency="):
+			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--concurrency="), "-concurrency=")
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 1 {
+				return opts, fmt.Errorf("--concurrency must be a number >= 1")
+			}
+			opts.Concurrency = n
 		case arg == "--out" || arg == "-out":
 			val, err := nextFlagValue(args, &i, "--out")
 			if err != nil {
@@ -132,19 +172,25 @@ func runHostWithIO(ctx context.Context, s *shodan.Client, args []string, stdin i
 		Minify:  opts.Minify,
 	}
 
+	continueOnErr := opts.ContinueOnError && batchMode
+	results, errs := runConcurrent(ctx, ips, opts.Concurrency, continueOnErr, func(callCtx context.Context, ip string) (*shodan.Host, error) {
+		return s.GetHostByIPWithOptions(callCtx, ip, apiOpts)
+	})
+
 	hosts := make([]*shodan.Host, 0, len(ips))
 	var lastErr error
-	for _, ip := range ips {
-		host, hostErr := s.GetHostByIPWithOptions(ctx, ip, apiOpts)
-		if hostErr != nil {
-			if opts.ContinueOnError && batchMode {
-				lastErr = hostErr
-				_, _ = fmt.Fprintf(errW, "warning: %v\n", hostErr)
+	for i := range ips {
+		if errs[i] != nil {
+			if continueOnErr {
+				lastErr = errs[i]
+				_, _ = fmt.Fprintf(errW, "warning: %v\n", errs[i])
 				continue
 			}
-			return hostErr
+			return errs[i]
 		}
-		hosts = append(hosts, host)
+		if results[i] != nil {
+			hosts = append(hosts, results[i])
+		}
 	}
 
 	if len(hosts) == 0 && lastErr != nil {
@@ -184,6 +230,22 @@ func runHostWithIO(ctx context.Context, s *shodan.Client, args []string, stdin i
 			if err := enc.Encode(host); err != nil {
 				return fmt.Errorf("encode ndjson: %w", err)
 			}
+		}
+	case formatTSV, formatCSV:
+		fields := opts.Fields
+		if len(fields) == 0 {
+			fields = defaultHostFields
+		}
+		rows := make([][]string, len(hosts))
+		for i, host := range hosts {
+			row := make([]string, len(fields))
+			for j, f := range fields {
+				row[j] = hostFieldValue(*host, f)
+			}
+			rows[i] = row
+		}
+		if err := writeTabular(w, opts.Format, opts.NoHeader, fields, rows); err != nil {
+			return err
 		}
 	default:
 		return fmt.Errorf("unsupported format: %s", opts.Format)

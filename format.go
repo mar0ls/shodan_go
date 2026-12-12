@@ -3,13 +3,16 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	shodan "github.com/mar0ls/shodan_go/api"
@@ -20,11 +23,25 @@ const (
 	formatJSON   = "json"
 	formatNDJSON = "ndjson"
 	formatTSV    = "tsv"
+	formatCSV    = "csv"
 
 	searchFormatText   = formatText
 	searchFormatJSON   = formatJSON
 	searchFormatNDJSON = formatNDJSON
 	searchFormatTSV    = formatTSV
+	searchFormatCSV    = formatCSV
+)
+
+var (
+	defaultSearchFields = []string{"ip_str", "port", "org", "product", "version", "http_title"}
+	defaultHostFields   = []string{"ip_str", "org", "isp", "country", "os", "ports", "hostnames", "tags", "vulns"}
+	hostAllowedFields   = []string{
+		"ip_str", "port", "ports", "transport", "org", "isp", "asn", "os",
+		"product", "version", "http_title", "country", "country_code", "city",
+		"hostnames", "domains", "tags", "vulns", "timestamp",
+	}
+	defaultInternetDBFields = []string{"ip", "ports", "hostnames", "tags", "vulns", "cpes"}
+	internetDBAllowedFields = []string{"ip", "ports", "hostnames", "tags", "vulns", "cpes"}
 )
 
 // validateOutPath returns an error if the path contains ".." traversal components.
@@ -75,7 +92,7 @@ func normalizeFormat(raw string, allowed ...string) (string, error) {
 
 // normalizeSearchFormat validates and canonicalizes supported search output formats.
 func normalizeSearchFormat(raw string) (string, error) {
-	return normalizeFormat(raw, formatText, formatJSON, formatNDJSON, formatTSV)
+	return normalizeFormat(raw, formatText, formatJSON, formatNDJSON, formatTSV, formatCSV)
 }
 
 // splitFacetsFlag splits a comma-separated facets argument into trimmed non-empty entries.
@@ -88,6 +105,156 @@ func splitFacetsFlag(raw string) []string {
 		}
 	}
 	return out
+}
+
+// parseFieldsFlag parses and validates a comma-separated --fields list against allowed names.
+func parseFieldsFlag(raw string, allowed []string) ([]string, error) {
+	parts := strings.Split(raw, ",")
+	fields := make([]string, 0, len(parts))
+	for _, p := range parts {
+		f := strings.ToLower(strings.TrimSpace(p))
+		if f == "" {
+			continue
+		}
+		if !slices.Contains(allowed, f) {
+			return nil, fmt.Errorf("unknown field %q (allowed: %s)", f, strings.Join(allowed, ", "))
+		}
+		fields = append(fields, f)
+	}
+	if len(fields) == 0 {
+		return nil, fmt.Errorf("--fields value cannot be empty")
+	}
+	return fields, nil
+}
+
+// formatIntSlice joins integers with commas for tabular output.
+func formatIntSlice(vals []int) string {
+	if len(vals) == 0 {
+		return ""
+	}
+	parts := make([]string, len(vals))
+	for i, v := range vals {
+		parts[i] = strconv.Itoa(v)
+	}
+	return strings.Join(parts, ",")
+}
+
+// hostFieldValue extracts a named field from a Shodan Host as a string.
+func hostFieldValue(host shodan.Host, field string) string {
+	switch field {
+	case "ip_str":
+		return host.IPString
+	case "port":
+		if host.Port == 0 {
+			return ""
+		}
+		return strconv.Itoa(host.Port)
+	case "ports":
+		return formatIntSlice(host.Ports)
+	case "transport":
+		return host.Transport
+	case "org":
+		return host.Org
+	case "isp":
+		return host.ISP
+	case "asn":
+		return host.ASN
+	case "os":
+		if host.OS != nil {
+			return *host.OS
+		}
+		return ""
+	case "product":
+		return host.Product
+	case "version":
+		return host.Version
+	case "http_title":
+		if host.HTTP != nil && host.HTTP.Title != nil {
+			return *host.HTTP.Title
+		}
+		return ""
+	case "country":
+		if host.Location.CountryName != "" {
+			return host.Location.CountryName
+		}
+		return host.Location.CountryCode
+	case "country_code":
+		return host.Location.CountryCode
+	case "city":
+		if host.Location.City != nil {
+			return *host.Location.City
+		}
+		return ""
+	case "hostnames":
+		return strings.Join(host.Hostnames, ",")
+	case "domains":
+		return strings.Join(host.Domains, ",")
+	case "tags":
+		return strings.Join(host.Tags, ",")
+	case "vulns":
+		return strings.Join(host.Vulns, ",")
+	case "timestamp":
+		return host.Timestamp
+	default:
+		return ""
+	}
+}
+
+// internetDBFieldValue extracts a named field from an InternetDBHost as a string.
+func internetDBFieldValue(host shodan.InternetDBHost, field string) string {
+	switch field {
+	case "ip":
+		return host.IP
+	case "ports":
+		return formatIntSlice(host.Ports)
+	case "hostnames":
+		return strings.Join(host.Hostnames, ",")
+	case "tags":
+		return strings.Join(host.Tags, ",")
+	case "vulns":
+		return strings.Join(host.Vulns, ",")
+	case "cpes":
+		return strings.Join(host.CPEs, ",")
+	default:
+		return ""
+	}
+}
+
+// writeTabular renders headers and rows as either TSV or RFC 4180 CSV.
+func writeTabular(w io.Writer, format string, noHeader bool, headers []string, rows [][]string) error {
+	switch format {
+	case formatTSV:
+		if !noHeader {
+			_, _ = fmt.Fprintln(w, strings.Join(headers, "\t"))
+		}
+		for _, row := range rows {
+			clean := make([]string, len(row))
+			for i, cell := range row {
+				clean[i] = sanitizeTSVField(cell)
+			}
+			_, _ = fmt.Fprintln(w, strings.Join(clean, "\t"))
+		}
+		return nil
+	case formatCSV:
+		cw := csv.NewWriter(w)
+		if !noHeader {
+			if err := cw.Write(headers); err != nil {
+				return fmt.Errorf("write csv header: %w", err)
+			}
+		}
+		for _, row := range rows {
+			if err := cw.Write(row); err != nil {
+				return fmt.Errorf("write csv row: %w", err)
+			}
+		}
+		cw.Flush()
+		if err := cw.Error(); err != nil {
+			return fmt.Errorf("flush csv: %w", err)
+		}
+		return nil
+	default:
+		return fmt.Errorf("unsupported tabular format: %s", format)
+	}
 }
 
 // formatFacetsText prints aggregated facet buckets in sorted facet-name order.
@@ -130,17 +297,17 @@ func parseInputFlagArgs(args []string) (positional []string, inputPath string, e
 		arg := args[i]
 		switch {
 		case arg == "--input" || arg == "-input":
-			if i+1 >= len(args) {
-				return nil, "", fmt.Errorf("missing value for --input")
+			val, err := nextFlagValue(args, &i, "--input")
+			if err != nil {
+				return nil, "", err
 			}
 			if inputPath != "" {
 				return nil, "", fmt.Errorf("--input specified multiple times")
 			}
-			inputPath = strings.TrimSpace(args[i+1])
+			inputPath = strings.TrimSpace(val)
 			if inputPath == "" {
 				return nil, "", fmt.Errorf("--input value cannot be empty")
 			}
-			i++
 		case strings.HasPrefix(arg, "--input=") || strings.HasPrefix(arg, "-input="):
 			if inputPath != "" {
 				return nil, "", fmt.Errorf("--input specified multiple times")
@@ -273,4 +440,68 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 	case <-timer.C:
 		return nil
 	}
+}
+
+// runConcurrent executes fn across items with up to concurrency workers, preserving input order.
+// When continueOnError is false, the first error cancels remaining work.
+func runConcurrent[T any, R any](
+	ctx context.Context,
+	items []T,
+	concurrency int,
+	continueOnError bool,
+	fn func(context.Context, T) (R, error),
+) ([]R, []error) {
+	results := make([]R, len(items))
+	errs := make([]error, len(items))
+	if len(items) == 0 {
+		return results, errs
+	}
+
+	if concurrency <= 1 || len(items) == 1 {
+		for i, item := range items {
+			res, err := fn(ctx, item)
+			results[i] = res
+			errs[i] = err
+			if err != nil && !continueOnError {
+				break
+			}
+		}
+		return results, errs
+	}
+
+	workCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	workers := min(concurrency, len(items))
+	jobs := make(chan int)
+
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for idx := range jobs {
+				if workCtx.Err() != nil {
+					errs[idx] = workCtx.Err()
+					continue
+				}
+				res, err := fn(workCtx, items[idx])
+				results[idx] = res
+				errs[idx] = err
+				if err != nil && !continueOnError {
+					cancel()
+				}
+			}
+		}()
+	}
+
+	for i := range items {
+		if !continueOnError && workCtx.Err() != nil {
+			break
+		}
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+	return results, errs
 }

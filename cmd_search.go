@@ -31,6 +31,7 @@ type searchOptions struct {
 	MaxPages      int
 	Out           string
 	Format        string
+	Fields        []string
 	Facets        []string
 	NoHeader      bool
 	FailOnEmpty   bool
@@ -75,15 +76,15 @@ func parseSearchArgs(args []string) (searchOptions, error) {
 			opts.FailOnEmpty = true
 
 		case arg == "--page" || arg == "-page":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("missing value for --page")
+			val, err := nextFlagValue(args, &i, "--page")
+			if err != nil {
+				return opts, err
 			}
-			pageValue, err := strconv.Atoi(args[i+1])
+			pageValue, err := strconv.Atoi(val)
 			if err != nil || pageValue < 1 {
 				return opts, fmt.Errorf("--page must be a number >= 1")
 			}
 			opts.Page = pageValue
-			i++
 
 		case strings.HasPrefix(arg, "--page=") || strings.HasPrefix(arg, "-page="):
 			pageValue, err := strconv.Atoi(strings.TrimPrefix(strings.TrimPrefix(arg, "--page="), "-page="))
@@ -93,15 +94,15 @@ func parseSearchArgs(args []string) (searchOptions, error) {
 			opts.Page = pageValue
 
 		case arg == "--max-pages" || arg == "-max-pages":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("missing value for --max-pages")
+			val, err := nextFlagValue(args, &i, "--max-pages")
+			if err != nil {
+				return opts, err
 			}
-			maxPagesValue, err := strconv.Atoi(args[i+1])
+			maxPagesValue, err := strconv.Atoi(val)
 			if err != nil || maxPagesValue < 1 {
 				return opts, fmt.Errorf("--max-pages must be a number >= 1")
 			}
 			opts.MaxPages = maxPagesValue
-			i++
 
 		case strings.HasPrefix(arg, "--max-pages=") || strings.HasPrefix(arg, "-max-pages="):
 			maxPagesValue, err := strconv.Atoi(strings.TrimPrefix(strings.TrimPrefix(arg, "--max-pages="), "-max-pages="))
@@ -111,15 +112,15 @@ func parseSearchArgs(args []string) (searchOptions, error) {
 			opts.MaxPages = maxPagesValue
 
 		case arg == "--format" || arg == "-format":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("missing value for --format")
+			val, err := nextFlagValue(args, &i, "--format")
+			if err != nil {
+				return opts, err
 			}
-			format, err := normalizeSearchFormat(args[i+1])
+			format, err := normalizeSearchFormat(val)
 			if err != nil {
 				return opts, err
 			}
 			opts.Format = format
-			i++
 
 		case strings.HasPrefix(arg, "--format=") || strings.HasPrefix(arg, "-format="):
 			formatValue := strings.TrimPrefix(strings.TrimPrefix(arg, "--format="), "-format=")
@@ -129,16 +130,35 @@ func parseSearchArgs(args []string) (searchOptions, error) {
 			}
 			opts.Format = format
 
-		case arg == "--facets" || arg == "-facets":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("missing value for --facets")
+		case arg == "--fields" || arg == "-fields":
+			val, err := nextFlagValue(args, &i, "--fields")
+			if err != nil {
+				return opts, err
 			}
-			parsed := splitFacetsFlag(args[i+1])
+			fields, err := parseFieldsFlag(val, hostAllowedFields)
+			if err != nil {
+				return opts, err
+			}
+			opts.Fields = fields
+
+		case strings.HasPrefix(arg, "--fields=") || strings.HasPrefix(arg, "-fields="):
+			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--fields="), "-fields=")
+			fields, err := parseFieldsFlag(raw, hostAllowedFields)
+			if err != nil {
+				return opts, err
+			}
+			opts.Fields = fields
+
+		case arg == "--facets" || arg == "-facets":
+			val, err := nextFlagValue(args, &i, "--facets")
+			if err != nil {
+				return opts, err
+			}
+			parsed := splitFacetsFlag(val)
 			if len(parsed) == 0 {
 				return opts, fmt.Errorf("--facets value cannot be empty")
 			}
 			opts.Facets = append(opts.Facets, parsed...)
-			i++
 
 		case strings.HasPrefix(arg, "--facets=") || strings.HasPrefix(arg, "-facets="):
 			raw := strings.TrimPrefix(strings.TrimPrefix(arg, "--facets="), "-facets=")
@@ -149,11 +169,11 @@ func parseSearchArgs(args []string) (searchOptions, error) {
 			opts.Facets = append(opts.Facets, parsed...)
 
 		case arg == "--out" || arg == "-out":
-			if i+1 >= len(args) {
-				return opts, fmt.Errorf("missing value for --out")
+			val, err := nextFlagValue(args, &i, "--out")
+			if err != nil {
+				return opts, err
 			}
-			opts.Out = args[i+1]
-			i++
+			opts.Out = val
 
 		case strings.HasPrefix(arg, "--out=") || strings.HasPrefix(arg, "-out="):
 			opts.Out = strings.TrimPrefix(strings.TrimPrefix(arg, "--out="), "-out=")
@@ -349,12 +369,21 @@ func runSearch(ctx context.Context, s *shodan.Client, args []string, w io.Writer
 				return fmt.Errorf("encode ndjson: %w", err)
 			}
 		}
-	case searchFormatTSV:
-		if !opts.NoHeader {
-			_, _ = fmt.Fprintln(w, "ip_str\tport\torg\tproduct\tversion\thttp_title")
+	case searchFormatTSV, searchFormatCSV:
+		fields := opts.Fields
+		if len(fields) == 0 {
+			fields = defaultSearchFields
 		}
-		for _, host := range matches {
-			_, _ = fmt.Fprintln(w, formatTSVLine(host))
+		rows := make([][]string, len(matches))
+		for i, host := range matches {
+			row := make([]string, len(fields))
+			for j, f := range fields {
+				row[j] = hostFieldValue(host, f)
+			}
+			rows[i] = row
+		}
+		if err := writeTabular(w, opts.Format, opts.NoHeader, fields, rows); err != nil {
+			return err
 		}
 	default:
 		return fmt.Errorf("unsupported format: %s", opts.Format)

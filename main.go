@@ -1,4 +1,4 @@
-// Command main is a CLI for querying Shodan host, search, DNS, and account endpoints.
+// Command main is a CLI for querying Shodan host, search, DNS, InternetDB, scan, alert, and account endpoints.
 package main
 
 import (
@@ -26,6 +26,7 @@ var usage string
 func init() {
 	bin := filepath.Base(os.Args[0])
 	usage = fmt.Sprintf(`Usage:
+  %s internetdb [options] <ip> [...]   - free fast lookup via Shodan InternetDB (no API key required)
   %s host [options] <ip>               - details for a specific host
   %s host [options] --input <file|->   - details for hosts from file/stdin
   %s search [options] <query>          - host search (100 results/page)
@@ -33,20 +34,24 @@ func init() {
   %s dns [options] <domain>            - DNS records and subdomains
   %s resolve [options] <hostname> [...] - resolve hostnames to IPs
   %s reverse [options] <ip> [...]      - reverse DNS lookup for IPs
+  %s scan <submit|status|list> [...]   - manage on-demand scans (uses scan credits)
+  %s alert <list|info|create|delete>   - manage network monitoring alerts
   %s info [options]                    - show API plan and remaining credits
   %s myip [options]                    - show your public IP
   %s version                           - show CLI version information
 
 Common options (supported by most commands):
-  --format F          output format (command-dependent: text, json, ndjson, tsv)
+  --format F          output format (text, json, ndjson, tsv, csv — command-dependent)
+  --fields LIST       comma-separated columns for tsv/csv output (search, host, internetdb)
   --out <file>        save JSON output to a file (relative or absolute path)
-  --input <file|->    read targets from file or stdin (host, resolve, reverse)
-  --no-header         suppress metadata/header lines in text/tsv output
+  --input <file|->    read targets from file or stdin (host, internetdb, resolve, reverse, scan, alert)
+  --no-header         suppress metadata/header lines in text/tsv/csv output
 
-Host options:
-  --history           include historical banners
-  --minify            return only open ports and basic host info
-  --continue-on-error keep processing remaining IPs on error in --input mode
+Host & InternetDB options:
+  --concurrency N     concurrent workers for batch lookups (default: 1 for host, 4 for internetdb)
+  --continue-on-error keep processing remaining IPs on error in batch mode
+  --history           include historical banners (host only)
+  --minify            return only open ports and basic host info (host only)
 
 Search options:
   --page N            fetch starting at page N (default: 1; resumes with --all)
@@ -68,18 +73,17 @@ General flags:
   -v, --version       show CLI version information
 
 Examples:
+  %s internetdb 1.1.1.1 8.8.8.8
+  %s internetdb --input ips.txt --concurrency 8 --format csv --continue-on-error
   %s info
   %s host --format json 8.8.8.8
-  %s search "webcam country:PL"
-  %s search --page 3 --all --max-pages 5 "apache country:PL"
-  %s search --format ndjson --no-header "nginx country:DE"
+  %s search --format csv --fields ip_str,port,org,vulns "apache country:PL"
   %s count --facets country:10,port:5 "nginx"
   %s dns --all-records example.com
-  %s resolve google.com cloudflare.com
-  %s reverse 8.8.8.8 1.1.1.1
-  %s myip`,
-		bin, bin, bin, bin, bin, bin, bin, bin, bin, bin,
-		bin, bin, bin, bin, bin, bin, bin, bin, bin, bin)
+  %s scan submit 8.8.8.8
+  %s alert create --name "Prod" 198.20.69.0/24`,
+		bin, bin, bin, bin, bin, bin, bin, bin, bin, bin, bin, bin, bin,
+		bin, bin, bin, bin, bin, bin, bin, bin, bin)
 }
 
 // run executes the CLI given arguments, environment lookup, IO streams, and client factory.
@@ -104,13 +108,21 @@ func run(
 	}
 
 	cmd := args[0]
+	cmdArgs := args[1:]
+
 	if cmd == "version" || cmd == "-v" || cmd == "--version" {
 		_, _ = fmt.Fprintln(stdout, formatVersion())
 		return nil
 	}
 
+	// internetdb does not require a Shodan API key.
+	if cmd == "internetdb" {
+		s := newClient(getEnv("SHODAN_API_KEY"))
+		return runInternetDBWithIO(ctx, s, cmdArgs, stdin, stdout, stderr)
+	}
+
 	switch cmd {
-	case "host", "search", "count", "dns", "resolve", "reverse", "info", "myip":
+	case "host", "search", "count", "dns", "resolve", "reverse", "scan", "alert", "info", "myip":
 	default:
 		return fmt.Errorf("unknown command %q\n\n%s", cmd, usage)
 	}
@@ -121,7 +133,6 @@ func run(
 	}
 
 	s := newClient(apiKey)
-	cmdArgs := args[1:]
 
 	switch cmd {
 	case "host":
@@ -136,6 +147,10 @@ func run(
 		return runResolveWithIO(ctx, s, cmdArgs, stdin, stdout)
 	case "reverse":
 		return runReverseWithIO(ctx, s, cmdArgs, stdin, stdout)
+	case "scan":
+		return runScanWithIO(ctx, s, cmdArgs, stdin, stdout)
+	case "alert":
+		return runAlertWithIO(ctx, s, cmdArgs, stdin, stdout)
 	case "info":
 		return runInfo(ctx, s, cmdArgs, stdout)
 	case "myip":
