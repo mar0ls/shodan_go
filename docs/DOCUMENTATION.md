@@ -19,6 +19,8 @@
 ## Quick start
 
 ```go
+import shodan "github.com/mar0ls/shodan_go/api"
+
 apiKey := os.Getenv("SHODAN_API_KEY")
 client := shodan.NewClient(apiKey)
 
@@ -42,18 +44,19 @@ fmt.Println(host.IPString, host.Org)
 
 | Command | Purpose |
 |---------|---------|
-| `host <ip>` | Fetch detailed host metadata for one IP address. |
-| `host --input <file|->` | Fetch host metadata for multiple IPs from file/stdin. |
-| `search [--page N] <query>` | Run one paginated search request and print results. |
-| `search --all <query>` | Iterate all pages for a query (consumes query credits). |
-| `search --all --max-pages N <query>` | Cap pages fetched in --all mode for cost control. |
+| `info [--format text|json] [--out <file>]` | Show API plan, query/scan credits, and capabilities. |
+| `host [options] <ip>` | Fetch detailed host metadata (including tags/CVEs) for one IP address. |
+| `host [options] --input <file|->` | Fetch host metadata for multiple IPs from file/stdin (supports --continue-on-error). |
+| `search [--page N] [--facets LIST] <query>` | Run one paginated search request and print results. |
+| `search --all [--page N] [--max-pages M] <query>` | Iterate pages from --page to the last (resumable, consumes query credits). |
 | `search --all --fail-on-partial <query>` | Return non-zero when all pages cannot be fetched. |
-| `search --out <file> <query>` | Save full JSON output to a file with safe path checks. |
-| `count <query>` | Return only the total number of matches (does not consume query credits). |
-| `dns [--all-records] <domain>` | Fetch DNS records and subdomains for a domain. |
-| `resolve [--input <file|->] <hostname> [...]` | Resolve hostnames from args and/or input file/stdin. |
-| `reverse [--input <file|->] <ip> [...]` | Reverse-resolve IPs from args and/or input file/stdin. |
-| `myip` | Return your public IP as seen by Shodan. |
+| `search --format text|json|ndjson|tsv --out <file> <query>` | Output search results in machine-readable formats and/or save JSON snapshot. |
+| `count [--facets LIST] [--format text|json] [--out <file>] <query>` | Return total matches and optional facet breakdowns without consuming query credits. |
+| `dns [--all-records] [--max-pages N] [--format text|json] <domain>` | Fetch DNS records and subdomains (paginated with --all-records). |
+| `resolve [--input <file|->] [--format text|json|tsv] <hostname> [...]` | Resolve hostnames in automatic batches of 100. |
+| `reverse [--input <file|->] [--format text|json|tsv] <ip> [...]` | Reverse-resolve IPs in automatic batches of 100. |
+| `myip [--format text|json] [--out <file>]` | Return your public IP as seen by Shodan. |
+| `version / --version` | Print CLI version, commit, and build timestamp. |
 
 ---
 
@@ -61,14 +64,17 @@ fmt.Println(host.IPString, host.Org)
 
 | Method | Input | Output | Errors |
 |--------|-------|--------|--------|
-| `GetAPIInfo(ctx)` | ctx context.Context | *APIInfo | network error, non-200 API status, JSON decode error |
-| `SearchHosts(ctx, query, page)` | ctx context.Context, query string, page >= 1 | *SearchResult | network error, non-200 API status, JSON decode error |
-| `GetHostByIP(ctx, ip)` | ctx context.Context, IPv4/IPv6 as string | *Host | network error, non-200 API status, JSON decode error |
-| `CountHosts(ctx, query, facets...)` | ctx context.Context, query string, optional facets | *CountResult | network error, non-200 API status, JSON decode error |
-| `GetDomain(ctx, domain)` | ctx context.Context, domain string | *DomainInfo | network error, non-200 API status, JSON decode error |
-| `ResolveHostnames(ctx, hostnames...)` | ctx context.Context, one or more hostnames | map[string]string | network error, non-200 API status, JSON decode error |
-| `ReverseIPs(ctx, ips...)` | ctx context.Context, one or more IPs | map[string][]string | network error, non-200 API status, JSON decode error |
-| `MyIP(ctx)` | ctx context.Context | string | network error, non-200 API status, JSON decode error |
+| `GetAPIInfo(ctx)` | ctx context.Context | *APIInfo | network error, *APIError, JSON decode error |
+| `SearchHosts(ctx, query, page, facets...)` | ctx context.Context, query string, page >= 1, optional facets | *SearchResult | network error, *APIError, JSON decode error |
+| `GetHostByIP(ctx, ip)` | ctx context.Context, IPv4/IPv6 as string | *Host | network error, *APIError, JSON decode error |
+| `GetHostByIPWithOptions(ctx, ip, opts)` | ctx context.Context, IP string, HostOptions{History, Minify} | *Host | network error, *APIError, JSON decode error |
+| `CountHosts(ctx, query, facets...)` | ctx context.Context, query string, optional facets (e.g. country:10) | *CountResult | network error, *APIError, JSON decode error |
+| `GetDomain(ctx, domain)` | ctx context.Context, domain string | *DomainInfo | network error, *APIError, JSON decode error |
+| `GetDomainPage(ctx, domain, page)` | ctx context.Context, domain string, 1-based page | *DomainInfo | network error, *APIError, JSON decode error |
+| `GetDomainAll(ctx, domain, maxPages)` | ctx context.Context, domain string, maxPages (0 = unlimited) | *DomainInfo | network error, *APIError, JSON decode error |
+| `ResolveHostnames(ctx, hostnames...)` | ctx context.Context, one or more hostnames (auto-batched by 100) | map[string]string | network error, *APIError, JSON decode error |
+| `ReverseIPs(ctx, ips...)` | ctx context.Context, one or more IPs (auto-batched by 100) | map[string][]string | network error, *APIError, JSON decode error |
+| `MyIP(ctx)` | ctx context.Context | string | network error, *APIError, JSON decode error |
 
 ---
 
@@ -78,9 +84,9 @@ fmt.Println(host.IPString, host.Org)
 |-----------|-----------------------|
 | `GetAPIInfo()` | APIInfo |
 | `SearchHosts()` | SearchResult, Host, FacetCount |
-| `GetHostByIP()` | Host, HostLocation, HostHTTP, Meta |
+| `GetHostByIP() / GetHostByIPWithOptions()` | Host, HostOptions, HostLocation, HostHTTP, Meta |
 | `CountHosts()` | CountResult, FacetCount |
-| `GetDomain()` | DomainInfo, DNSRecord |
+| `GetDomain() / GetDomainPage() / GetDomainAll()` | DomainInfo, DNSRecord |
 | `ResolveHostnames()` | map[string]string |
 | `ReverseIPs()` | map[string][]string |
 | `MyIP()` | string |
@@ -89,11 +95,12 @@ fmt.Println(host.IPString, host.Org)
 
 ## Error handling & limits
 
-- All API calls return an error for network failures and non-200 Shodan responses.
-- All errors include operation context: `GetAPIInfo: decode response: ...`.
+- All API calls return typed `*shodan.APIError` errors (including Shodan's JSON error message and `Retry-After` header) for non-200 responses.
+- All errors include operation context: `GetAPIInfo: shodan API error: 401 Unauthorized: Invalid API key`.
 - Network errors are sanitized: the API key is **never** included in error messages.
-- Search pagination uses 100 results per page; `--all` consumes additional query credits.
-- CLI exits early when `SHODAN_API_KEY` is missing.
+- Search pagination uses 100 results per page; `--all` resumes from `--page N` and preserves partial results on error or `Ctrl+C`.
+- Retries only trigger on transient errors (`429`, `5xx`, network failures) and respect `Retry-After`.
+- CLI exits early when `SHODAN_API_KEY` is missing (except for `--help` and `--version`).
 - `--out` path is sanitized: absolute paths and relative paths are allowed, but upward traversal (`..`) is rejected.
 
 ### Security notes
@@ -102,12 +109,12 @@ fmt.Println(host.IPString, host.Org)
 |---------|------------|
 | API key in URLs | Encoded via `url.Values`, never raw in `fmt.Sprintf` |
 | API key in error logs | Stripped by `sanitizeErr` via `*url.Error` unwrap |
-| IP path injection | Input encoded with `url.PathEscape` before use in URL |
+| IP / domain path injection | Input encoded with `url.PathEscape` before use in URL |
 | Output path traversal | `filepath.Clean` + dotdot traversal check (absolute paths allowed) |
-| Context / timeout | Every HTTP call uses `context.Context` + 30 s client timeout |
+| Context / timeout | Every HTTP call uses `context.Context` + configurable timeout (30 s default) and signal cancellation |
 
 - Example (`SHODAN_API_KEY` missing): `SHODAN_API_KEY environment variable not set`.
-- Example (API non-200): `GetHostByIP 8.8.8.8: shodan API error: 404 Not Found`.
+- Example (API non-200): `GetHostByIP 8.8.8.8: shodan API error: 404 Not Found: No information available for that IP.`.
 
 ---
 
@@ -115,7 +122,7 @@ fmt.Println(host.IPString, host.Org)
 
 ### `main`
 
-Command main is a CLI for querying Shodan host, search, and DNS endpoints.
+Command main is a CLI for querying Shodan host, search, DNS, and account endpoints.
 
 ### `shodan`
 
@@ -127,66 +134,65 @@ Package shodan provides a small client for the Shodan API.
 
 | Symbol | Source | Description |
 |--------|--------|-------------|
-| `searchOptions` | `main.go` | searchOptions stores parsed flags and query text for the search command. |
-| `searchOutput` | `main.go` | searchOutput is the JSON snapshot written to --out. |
-| `parseSearchArgs()` | `main.go` | parseSearchArgs accepts flags in any order, then treats remaining tokens as query text. |
-| `validateOutPath()` | `main.go` | validateOutPath returns an error if the path contains ".." traversal components. |
-| `formatLine()` | `main.go` | formatLine builds one readable console row for search results. |
-| `fetchPageWithRetry()` | `main.go` | fetchPageWithRetry fetches a single search page, retrying up to maxRetries times on failure. |
-| `runHost()` | `main.go` | runHost fetches and prints details for one IP or many via --input. |
-| `runSearch()` | `main.go` | runSearch executes a paginated host search and optionally exports JSON. |
-| `runCount()` | `main.go` | runCount prints the number of results for a query without consuming query credits. |
-| `runDNS()` | `main.go` | runDNS prints DNS records and subdomains for a domain. |
-| `runResolve()` | `main.go` | runResolve resolves hostnames to IP addresses from args and/or --input. |
-| `runReverse()` | `main.go` | runReverse performs reverse DNS lookup for IPs from args and/or --input. |
-| `runMyIP()` | `main.go` | runMyIP prints the caller's public IP address. |
-| `main()` | `main.go` | main dispatches CLI commands. |
+| `countOptions` | `cmd_count.go` | countOptions stores parsed flags and query text for the count command. |
+| `parseCountArgs()` | `cmd_count.go` | parseCountArgs parses flags and query tokens for the count command. |
+| `runCount()` | `cmd_count.go` | runCount prints the number of results (and optional facet aggregations) for a query |
+| `dnsOptions` | `cmd_dns.go` | dnsOptions stores parsed flags and target domain for the dns command. |
+| `parseDNSArgs()` | `cmd_dns.go` | parseDNSArgs parses flags and domain argument for the dns command. |
+| `runDNS()` | `cmd_dns.go` | runDNS prints DNS records and subdomains for a domain. |
+| `batchLookupOptions` | `cmd_dns.go` | batchLookupOptions stores shared options for resolve and reverse commands. |
+| `runResolve()` | `cmd_dns.go` | runResolve resolves hostnames to IP addresses from args and/or --input. |
+| `runReverse()` | `cmd_dns.go` | runReverse performs reverse DNS lookup for IPs from args and/or --input. |
+| `hostOptions` | `cmd_host.go` | hostOptions stores parsed flags and targets for the host command. |
+| `parseHostArgs()` | `cmd_host.go` | parseHostArgs parses flags and positional IP argument(s) for the host command. |
+| `runHost()` | `cmd_host.go` | runHost fetches and prints details for one IP or many via --input. |
+| `runInfo()` | `cmd_info.go` | runInfo displays Shodan API account plan, credits, and capabilities. |
+| `runMyIP()` | `cmd_info.go` | runMyIP prints the caller's public IP address. |
+| `formatVersion()` | `cmd_info.go` | formatVersion formats build version metadata injected via -ldflags. |
+| `searchOptions` | `cmd_search.go` | searchOptions stores parsed flags and query text for the search command. |
+| `searchOutput` | `cmd_search.go` | searchOutput is the JSON snapshot written to --out and --format json. |
+| `parseSearchArgs()` | `cmd_search.go` | parseSearchArgs accepts flags in any order, then treats remaining tokens as query text. |
+| `fetchPageWithRetry()` | `cmd_search.go` | fetchPageWithRetry fetches a single search page, retrying transient failures up to maxRetries times. |
+| `runSearch()` | `cmd_search.go` | runSearch executes a paginated host search and optionally exports JSON. |
+| `validateOutPath()` | `format.go` | validateOutPath returns an error if the path contains ".." traversal components. |
+| `writeJSON()` | `format.go` | writeJSON encodes payload as indented JSON followed by a newline. |
+| `writeJSONFile()` | `format.go` | writeJSONFile validates path and writes payload as indented JSON with 0600 permissions. |
+| `formatFacetsText()` | `format.go` | formatFacetsText prints aggregated facet buckets in sorted facet-name order. |
+| `formatLine()` | `format.go` | formatLine builds one readable console row for search results. |
+| `formatTSVLine()` | `format.go` | formatTSVLine renders one host row as tab-separated values for script-friendly output. |
+| `sleepContext()` | `format.go` | sleepContext waits for duration d or returns early if ctx is canceled. |
+| `run()` | `main.go` | run executes the CLI given arguments, environment lookup, IO streams, and client factory. |
+| `main()` | `main.go` | main dispatches CLI commands with signal-aware cancellation. |
 
-### `searchOptions`
+### `countOptions`
 
-searchOptions stores parsed flags and query text for the search command.
+countOptions stores parsed flags and query text for the count command.
 
-### `searchOutput`
+### `parseCountArgs()`
 
-searchOutput is the JSON snapshot written to --out.
-
-### `parseSearchArgs()`
-
-parseSearchArgs accepts flags in any order, then treats remaining tokens as query text.
-
-### `validateOutPath()`
-
-validateOutPath returns an error if the path contains ".." traversal components.
-Both absolute paths (e.g. /tmp/results.json) and relative paths are accepted;
-only upward traversal above the current directory is rejected.
-
-### `formatLine()`
-
-formatLine builds one readable console row for search results.
-
-### `fetchPageWithRetry()`
-
-fetchPageWithRetry fetches a single search page, retrying up to maxRetries times on failure.
-baseDelay is multiplied by the attempt number between retries; pass 0 to skip sleeping (tests).
-
-### `runHost()`
-
-runHost fetches and prints details for one IP or many via --input.
-
-### `runSearch()`
-
-runSearch executes a paginated host search and optionally exports JSON.
-pagePause is the delay between page fetches in --all mode (pass 0 in tests).
-retryBase is the base delay for fetchPageWithRetry (pass 0 in tests).
+parseCountArgs parses flags and query tokens for the count command.
 
 ### `runCount()`
 
-runCount prints the number of results for a query without consuming query credits.
+runCount prints the number of results (and optional facet aggregations) for a query
+without consuming query credits.
+
+### `dnsOptions`
+
+dnsOptions stores parsed flags and target domain for the dns command.
+
+### `parseDNSArgs()`
+
+parseDNSArgs parses flags and domain argument for the dns command.
 
 ### `runDNS()`
 
 runDNS prints DNS records and subdomains for a domain.
-Accepts optional --all-records flag to show all records instead of the default cap.
+Accepts --all-records to fetch all API pages and print all records without the default cap.
+
+### `batchLookupOptions`
+
+batchLookupOptions stores shared options for resolve and reverse commands.
 
 ### `runResolve()`
 
@@ -196,13 +202,91 @@ runResolve resolves hostnames to IP addresses from args and/or --input.
 
 runReverse performs reverse DNS lookup for IPs from args and/or --input.
 
+### `hostOptions`
+
+hostOptions stores parsed flags and targets for the host command.
+
+### `parseHostArgs()`
+
+parseHostArgs parses flags and positional IP argument(s) for the host command.
+
+### `runHost()`
+
+runHost fetches and prints details for one IP or many via --input.
+
+### `runInfo()`
+
+runInfo displays Shodan API account plan, credits, and capabilities.
+
 ### `runMyIP()`
 
 runMyIP prints the caller's public IP address.
 
+### `formatVersion()`
+
+formatVersion formats build version metadata injected via -ldflags.
+
+### `searchOptions`
+
+searchOptions stores parsed flags and query text for the search command.
+
+### `searchOutput`
+
+searchOutput is the JSON snapshot written to --out and --format json.
+
+### `parseSearchArgs()`
+
+parseSearchArgs accepts flags in any order, then treats remaining tokens as query text.
+
+### `fetchPageWithRetry()`
+
+fetchPageWithRetry fetches a single search page, retrying transient failures up to maxRetries times.
+Non-retryable API errors (4xx except 429) and canceled contexts fail immediately.
+baseDelay is multiplied by the attempt number between retries; pass 0 to skip sleeping (tests).
+
+### `runSearch()`
+
+runSearch executes a paginated host search and optionally exports JSON.
+pagePause is the delay between page fetches in --all mode (pass 0 in tests).
+retryBase is the base delay for fetchPageWithRetry (pass 0 in tests).
+
+### `validateOutPath()`
+
+validateOutPath returns an error if the path contains ".." traversal components.
+Both absolute paths (e.g. /tmp/results.json) and relative paths are accepted;
+only upward traversal above the current directory is rejected.
+
+### `writeJSON()`
+
+writeJSON encodes payload as indented JSON followed by a newline.
+
+### `writeJSONFile()`
+
+writeJSONFile validates path and writes payload as indented JSON with 0600 permissions.
+
+### `formatFacetsText()`
+
+formatFacetsText prints aggregated facet buckets in sorted facet-name order.
+
+### `formatLine()`
+
+formatLine builds one readable console row for search results.
+
+### `formatTSVLine()`
+
+formatTSVLine renders one host row as tab-separated values for script-friendly output.
+
+### `sleepContext()`
+
+sleepContext waits for duration d or returns early if ctx is canceled.
+
+### `run()`
+
+run executes the CLI given arguments, environment lookup, IO streams, and client factory.
+
 ### `main()`
 
-main dispatches CLI commands.
+main dispatches CLI commands with signal-aware cancellation.
 
 ---
 
@@ -210,10 +294,24 @@ main dispatches CLI commands.
 
 | Symbol | Source | Description |
 |--------|--------|-------------|
+| `APIError` | `api/shodan.go` | APIError represents an HTTP error returned by the Shodan API. |
+| `IsRetryableError()` | `api/shodan.go` | IsRetryableError reports whether an error returned by Client methods is transient |
 | `Option` | `api/shodan.go` | Option configures a Client. |
 | `WithBaseURL()` | `api/shodan.go` | WithBaseURL overrides the default API base URL. Primarily used in tests. |
+| `WithHTTPClient()` | `api/shodan.go` | WithHTTPClient overrides the underlying *http.Client used for API requests. |
+| `WithTimeout()` | `api/shodan.go` | WithTimeout configures the HTTP client timeout for API requests. |
+| `WithUserAgent()` | `api/shodan.go` | WithUserAgent sets the User-Agent header sent with every API request. |
 | `Client` | `api/shodan.go` | Client holds API key and shared HTTP client config. |
 | `NewClient()` | `api/shodan.go` | NewClient returns a Client with a 30 s HTTP timeout. |
+
+### `APIError`
+
+APIError represents an HTTP error returned by the Shodan API.
+
+### `IsRetryableError()`
+
+IsRetryableError reports whether an error returned by Client methods is transient
+and worth retrying (429/5xx API errors or network failures when the context is still active).
 
 ### `Option`
 
@@ -222,6 +320,18 @@ Option configures a Client.
 ### `WithBaseURL()`
 
 WithBaseURL overrides the default API base URL. Primarily used in tests.
+
+### `WithHTTPClient()`
+
+WithHTTPClient overrides the underlying *http.Client used for API requests.
+
+### `WithTimeout()`
+
+WithTimeout configures the HTTP client timeout for API requests.
+
+### `WithUserAgent()`
+
+WithUserAgent sets the User-Agent header sent with every API request.
 
 ### `Client`
 
@@ -244,6 +354,7 @@ NewClient returns a Client with a 30 s HTTP timeout.
 | `HostHTTP` | `api/host.go` | HostHTTP is a small subset of HTTP metadata returned by Shodan. |
 | `Meta` | `api/host.go` | Meta stores scan metadata embedded under _shodan. |
 | `Host` | `api/host.go` | Host represents one service banner/record returned by search and lookup APIs. |
+| `HostOptions` | `api/host.go` | HostOptions configures optional query parameters for host lookups. |
 | `FacetCount` | `api/host.go` | FacetCount represents one bucket in aggregated facet results. |
 | `SearchResult` | `api/host.go` | SearchResult is the paginated response returned by host search. |
 | `CountResult` | `api/host.go` | CountResult holds the total number of results for a search query. |
@@ -276,6 +387,10 @@ Meta stores scan metadata embedded under _shodan.
 
 Host represents one service banner/record returned by search and lookup APIs.
 
+### `HostOptions`
+
+HostOptions configures optional query parameters for host lookups.
+
 ### `FacetCount`
 
 FacetCount represents one bucket in aggregated facet results.
@@ -295,12 +410,15 @@ CountResult holds the total number of results for a search query.
 | Symbol | Source | Description |
 |--------|--------|-------------|
 | `GetAPIInfo()` | `api/api.go` | GetAPIInfo returns account limits and subscription-related fields. |
-| `GetDomain()` | `api/dns.go` | GetDomain looks up subdomains and DNS records for a domain. |
-| `ResolveHostnames()` | `api/dns.go` | ResolveHostnames resolves one or more hostnames to IP addresses. |
-| `ReverseIPs()` | `api/dns.go` | ReverseIPs performs reverse DNS lookup for one or more IP addresses. |
+| `GetDomain()` | `api/dns.go` | GetDomain looks up the first page of subdomains and DNS records for a domain. |
+| `GetDomainPage()` | `api/dns.go` | GetDomainPage fetches a specific page (1-based) of DNS records for a domain. |
+| `GetDomainAll()` | `api/dns.go` | GetDomainAll fetches paginated DNS records for a domain until DomainInfo.More is false |
+| `ResolveHostnames()` | `api/dns.go` | ResolveHostnames resolves one or more hostnames to IP addresses, automatically |
+| `ReverseIPs()` | `api/dns.go` | ReverseIPs performs reverse DNS lookup for one or more IP addresses, automatically |
 | `MyIP()` | `api/dns.go` | MyIP returns the public IP address of the caller as seen by Shodan. |
-| `SearchHosts()` | `api/host.go` | SearchHosts runs /shodan/host/search with query and page number. |
+| `SearchHosts()` | `api/host.go` | SearchHosts runs /shodan/host/search with query, page number, and optional facets |
 | `GetHostByIP()` | `api/host.go` | GetHostByIP fetches detailed host information for a specific IP. |
+| `GetHostByIPWithOptions()` | `api/host.go` | GetHostByIPWithOptions fetches host information for a specific IP with optional |
 | `CountHosts()` | `api/host.go` | CountHosts returns the number of results for a query without consuming query credits. |
 
 ### `GetAPIInfo()`
@@ -309,18 +427,29 @@ GetAPIInfo returns account limits and subscription-related fields.
 
 ### `GetDomain()`
 
-GetDomain looks up subdomains and DNS records for a domain.
+GetDomain looks up the first page of subdomains and DNS records for a domain.
 Requires a paid Shodan API plan; free keys return 403.
+
+### `GetDomainPage()`
+
+GetDomainPage fetches a specific page (1-based) of DNS records for a domain.
+
+### `GetDomainAll()`
+
+GetDomainAll fetches paginated DNS records for a domain until DomainInfo.More is false
+or maxPages is reached (maxPages <= 0 fetches all available pages).
 
 ### `ResolveHostnames()`
 
-ResolveHostnames resolves one or more hostnames to IP addresses.
-Returns a map of hostname → IP string.
+ResolveHostnames resolves one or more hostnames to IP addresses, automatically
+batching requests into chunks of up to 100 hostnames.
+Returns a map of hostname -> IP string.
 
 ### `ReverseIPs()`
 
-ReverseIPs performs reverse DNS lookup for one or more IP addresses.
-Returns a map of IP → list of hostnames.
+ReverseIPs performs reverse DNS lookup for one or more IP addresses, automatically
+batching requests into chunks of up to 100 IPs.
+Returns a map of IP -> list of hostnames.
 
 ### `MyIP()`
 
@@ -328,16 +457,23 @@ MyIP returns the public IP address of the caller as seen by Shodan.
 
 ### `SearchHosts()`
 
-SearchHosts runs /shodan/host/search with query and page number.
+SearchHosts runs /shodan/host/search with query, page number, and optional facets
+(e.g. "country:10", "port:5").
 
 ### `GetHostByIP()`
 
 GetHostByIP fetches detailed host information for a specific IP.
 
+### `GetHostByIPWithOptions()`
+
+GetHostByIPWithOptions fetches host information for a specific IP with optional
+history and minify query parameters.
+
 ### `CountHosts()`
 
 CountHosts returns the number of results for a query without consuming query credits.
-Optionally accepts facet names (e.g. "country", "org") to include aggregations.
+Optionally accepts facet specifications (e.g. "country", "country:10", "port:5")
+to include aggregations.
 
 ---
 
@@ -345,22 +481,74 @@ Optionally accepts facet names (e.g. "country", "org") to include aggregations.
 
 | Symbol | Source | Description |
 |--------|--------|-------------|
+| `parseBatchLookupArgs()` | `cmd_dns.go` | _No description provided._ |
+| `runResolveWithIO()` | `cmd_dns.go` | _No description provided._ |
+| `runReverseWithIO()` | `cmd_dns.go` | _No description provided._ |
+| `runHostWithIO()` | `cmd_host.go` | _No description provided._ |
+| `formatHostText()` | `cmd_host.go` | _No description provided._ |
+| `simpleFormatOptions` | `cmd_info.go` | _No description provided._ |
+| `parseSimpleFormatArgs()` | `cmd_info.go` | _No description provided._ |
+| `normalizeFormat()` | `format.go` | normalizeFormat validates raw against the allowed output format list. |
+| `normalizeSearchFormat()` | `format.go` | normalizeSearchFormat validates and canonicalizes supported search output formats. |
+| `splitFacetsFlag()` | `format.go` | splitFacetsFlag splits a comma-separated facets argument into trimmed non-empty entries. |
+| `nextFlagValue()` | `format.go` | nextFlagValue advances i and returns the argument value following a CLI flag. |
+| `parseInputFlagArgs()` | `format.go` | parseInputFlagArgs parses optional --input/-input while preserving positional args. |
+| `dedupeValues()` | `format.go` | dedupeValues removes duplicate items while preserving first-seen order. |
+| `readInputValues()` | `format.go` | readInputValues reads newline-separated values from a file or stdin ("-"). |
+| `sanitizeTSVField()` | `format.go` | sanitizeTSVField strips tabs and newlines so TSV columns stay well-formed. |
 | `init()` | `main.go` | init builds the CLI usage text using the current binary name. |
-| `normalizeSearchFormat()` | `main.go` | normalizeSearchFormat validates and canonicalizes supported search output formats. |
-| `parseInputFlagArgs()` | `main.go` | parseInputFlagArgs parses optional --input/-input while preserving positional args. |
-| `dedupeValues()` | `main.go` | dedupeValues removes duplicate items while preserving first-seen order. |
-| `readInputValues()` | `main.go` | readInputValues reads newline-separated values from a file or stdin ("-"). |
-| `formatTSVLine()` | `main.go` | formatTSVLine renders one host row as tab-separated values for script-friendly output. |
-| `joinFacets()` | `api/host.go` | joinFacets formats a slice of facet names for the API (comma-separated, each prefixed with count). |
+| `mainExit()` | `main.go` | _No description provided._ |
+| `ValueString()` | `api/host.go` | ValueString returns the facet bucket value formatted as a string. |
+| `joinFacets()` | `api/host.go` | joinFacets normalizes facet specifications (e.g. "country", "org:10") into a |
+| `Error()` | `api/shodan.go` | Error formats the HTTP status and optional Shodan error message. |
+| `IsRetryable()` | `api/shodan.go` | IsRetryable reports whether the error represents a transient HTTP condition |
 | `sanitizeErr()` | `api/shodan.go` | sanitizeErr strips the URL (which may contain the API key) from net/http URL errors. |
+| `parseRetryAfter()` | `api/shodan.go` | parseRetryAfter parses an HTTP Retry-After header (seconds or HTTP-date). |
+| `doJSON()` | `api/shodan.go` | doJSON performs a GET request to the Shodan API and decodes the JSON response into dst. |
 
-### `init()`
+### `parseBatchLookupArgs()`
 
-init builds the CLI usage text using the current binary name.
+_No comment provided._
+
+### `runResolveWithIO()`
+
+_No comment provided._
+
+### `runReverseWithIO()`
+
+_No comment provided._
+
+### `runHostWithIO()`
+
+_No comment provided._
+
+### `formatHostText()`
+
+_No comment provided._
+
+### `simpleFormatOptions`
+
+_No comment provided._
+
+### `parseSimpleFormatArgs()`
+
+_No comment provided._
+
+### `normalizeFormat()`
+
+normalizeFormat validates raw against the allowed output format list.
 
 ### `normalizeSearchFormat()`
 
 normalizeSearchFormat validates and canonicalizes supported search output formats.
+
+### `splitFacetsFlag()`
+
+splitFacetsFlag splits a comma-separated facets argument into trimmed non-empty entries.
+
+### `nextFlagValue()`
+
+nextFlagValue advances i and returns the argument value following a CLI flag.
 
 ### `parseInputFlagArgs()`
 
@@ -375,17 +563,47 @@ dedupeValues removes duplicate items while preserving first-seen order.
 readInputValues reads newline-separated values from a file or stdin ("-").
 Empty lines and lines starting with "#" are ignored.
 
-### `formatTSVLine()`
+### `sanitizeTSVField()`
 
-formatTSVLine renders one host row as tab-separated values for script-friendly output.
+sanitizeTSVField strips tabs and newlines so TSV columns stay well-formed.
+
+### `init()`
+
+init builds the CLI usage text using the current binary name.
+
+### `mainExit()`
+
+_No comment provided._
+
+### `ValueString()`
+
+ValueString returns the facet bucket value formatted as a string.
 
 ### `joinFacets()`
 
-joinFacets formats a slice of facet names for the API (comma-separated, each prefixed with count).
+joinFacets normalizes facet specifications (e.g. "country", "org:10") into a
+comma-separated Shodan facets query parameter.
+
+### `Error()`
+
+Error formats the HTTP status and optional Shodan error message.
+
+### `IsRetryable()`
+
+IsRetryable reports whether the error represents a transient HTTP condition
+(429 Too Many Requests or 5xx server error).
 
 ### `sanitizeErr()`
 
 sanitizeErr strips the URL (which may contain the API key) from net/http URL errors.
+
+### `parseRetryAfter()`
+
+parseRetryAfter parses an HTTP Retry-After header (seconds or HTTP-date).
+
+### `doJSON()`
+
+doJSON performs a GET request to the Shodan API and decodes the JSON response into dst.
 
 ---
 

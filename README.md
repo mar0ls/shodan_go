@@ -6,45 +6,51 @@
 [![Lint](https://img.shields.io/badge/lint-golangci--lint-blue)](.golangci.yml)
 [![Release](https://img.shields.io/github/v/release/mar0ls/shodan_go)](https://github.com/mar0ls/shodan_go/releases/latest)
 
-A command-line interface for the Shodan API, written in Go.
+A fast, zero-dependency command-line interface and Go client for the Shodan API.
 
 ## Overview
 
-`shodan_go` exposes the most common Shodan endpoints through a single binary:
-host lookup, paginated search, count, DNS records, hostname resolution, reverse
-DNS, and your public IP.
+`shodan_go` exposes common Shodan endpoints through a single binary (and an importable Go client at `github.com/mar0ls/shodan_go/api`):
+host lookup, paginated search, facet aggregations, count, DNS records, hostname resolution, reverse DNS, account info, and your public IP.
 
 ## Features
 
-- Seven commands: `host`, `search`, `count`, `dns`, `resolve`, `reverse`, `myip`
-- Search pagination (`--page`, `--all`) with retry and backoff
-- Page and partial-result limits for automation: `--max-pages`, `--fail-on-partial`, `--fail-on-empty`
-- Search output as `text`, `json`, `ndjson`, or `tsv`
-- JSON export via `--out`, with path traversal protection
-- API key read from the environment only, never hardcoded or logged
+- Nine commands: `host`, `search`, `count`, `dns`, `resolve`, `reverse`, `info`, `myip`, `version`
+- Clean `stdout` for pipes (`jq`, `awk`, CI) with consistent `--format` (`text`, `json`, `ndjson`, `tsv`) and `--out <file>` across commands
+- Resumable search pagination (`--page N --all`) with `--max-pages`, `--fail-on-partial`, `--fail-on-empty`, smart retries (`429`/`5xx` + `Retry-After`), and graceful `Ctrl+C` partial saves
+- Facet aggregations (`--facets country:10,port:5`) on both `count` (zero credits) and `search`
+- Rich `host` output (`Tags`, `Vulns`/CVEs, `--history`, `--minify`) and resilient batch lookups (`--input`, `--continue-on-error`)
+- Full DNS pagination (`dns --all-records`) and automatic 100-item batching for `resolve` and `reverse`
+- API key read from the environment only, never hardcoded or leaked in error messages
 
 ## Requirements
 
-- Go 1.25 or newer (to build from source)
+- Go 1.25 or newer (to install or build from source)
 - A Shodan API key
 - Network access to `https://api.shodan.io`
 
 ## Installation
 
+### `go install`
+
+```bash
+go install github.com/mar0ls/shodan_go@latest
+```
+
 ### Pre-built binary
 
-Grab the latest release from [GitHub Releases](https://github.com/mar0ls/shodan_go/releases/latest):
+Grab the latest release and verify with `checksums.txt` from [GitHub Releases](https://github.com/mar0ls/shodan_go/releases/latest):
 
 ```bash
 # Linux (amd64)
 tar -xzf shodan-go-linux-amd64.tar.gz
-./shodan-go --help
+./shodan-go --version
 
 # macOS (Apple Silicon)
 tar -xzf shodan-go-macos-arm64.tar.gz
-./shodan-go --help
+./shodan-go --version
 
-# Windows (amd64): extract shodan-go-windows-amd64.zip
+# Windows (amd64 / arm64): extract shodan-go-windows-amd64.zip
 ```
 
 ### From source
@@ -52,15 +58,13 @@ tar -xzf shodan-go-macos-arm64.tar.gz
 ```bash
 git clone https://github.com/mar0ls/shodan_go.git
 cd shodan_go
-go build -o shodan-go .
+make build
 ```
-
-Or run without building: `go run .`
 
 ## Configuration
 
 Set your API key via environment variable. The CLI exits with an error if it is
-not set.
+not set (except for `--help` and `--version`).
 
 ```bash
 export SHODAN_API_KEY="your_api_key"
@@ -76,66 +80,71 @@ export SHODAN_API_KEY="your_api_key"
 
 | Command | Description |
 |---|---|
-| `host <ip>` | Detailed information for one host IP |
-| `host --input <file\|->` | Batch host lookup from file/stdin |
+| `info [--format text\|json] [--out <file>]` | Show API plan, remaining query/scan credits, and capabilities |
+| `host [options] <ip>` | Detailed information (ports, tags, CVEs) for one host IP |
+| `host [options] --input <file\|->` | Batch host lookup from file/stdin (`--continue-on-error` supported) |
 | `search [options] <query>` | Search hosts by Shodan query (100 results/page) |
-| `count <query>` | Count results **without consuming query credits** |
-| `dns [--all-records] <domain>` | DNS records and subdomains for a domain |
-| `resolve [--input <file\|->] <hostname> [...]` | Resolve hostnames to IPs |
-| `reverse [--input <file\|->] <ip> [...]` | Reverse DNS for IPs |
-| `myip` | Show your public IP as seen by Shodan |
+| `count [options] <query>` | Count results and facets **without consuming query credits** |
+| `dns [options] <domain>` | DNS records and subdomains (`--all-records` paginates all pages) |
+| `resolve [options] <hostname> [...]` | Resolve hostnames to IPs (auto-batched in chunks of 100) |
+| `reverse [options] <ip> [...]` | Reverse DNS for IPs (auto-batched in chunks of 100) |
+| `myip [--format text\|json] [--out <file>]` | Show your public IP as seen by Shodan |
+| `version` / `--version` | Show CLI version, commit, and build timestamp |
 
-### Search options
+### Common options
 
-| Option | Description |
-|---|---|
-| `--page N` | Fetch only page `N`. Default `1`. Ignored with `--all`. |
-| `--all` | Fetch every page, from page `1` to the last. Consumes one query credit per extra page. |
-| `--max-pages N` | Cap pages fetched in `--all` mode (page `1` counts). Requires `--all`. |
-| `--format F` | Output format: `text`, `json`, `ndjson`, `tsv`. Default `text`. |
-| `--no-header` | Suppress header/metadata lines. Affects `text`/`tsv` only. |
-| `--fail-on-empty` | Exit non-zero when no matches are found. |
-| `--fail-on-partial` | Exit non-zero when `--all` cannot fetch every page. Requires `--all`. |
-| `--out <file>` | Write the full JSON snapshot to a file (relative or absolute path). Independent of `--format`. |
+| Option | Supported commands | Description |
+|---|---|---|
+| `--format F` | all API commands | Output format: `text`, `json` (plus `ndjson` on `search`/`host`, `tsv` on `search`/`resolve`/`reverse`) |
+| `--out <file>` | all API commands | Write JSON output to a file (relative or absolute path) |
+| `--input <file\|->` | `host`, `resolve`, `reverse` | Read newline-separated targets from file or stdin (`#` comments ignored) |
+| `--no-header` | `search`, `resolve`, `reverse` | Suppress header/metadata lines in `text`/`tsv` output |
 
-`-h` / `--help` prints usage for any command.
+### Command-specific options
+
+- **`host`**: `--history` (historical banners), `--minify` (open ports + core metadata), `--continue-on-error` (keep going past errors like 404 in `--input` batch mode)
+- **`search`**: `--page N` (start page; resumes when combined with `--all`), `--all`, `--max-pages N`, `--facets LIST`, `--fail-on-empty`, `--fail-on-partial`
+- **`count`**: `--facets LIST` (e.g. `country:10,port:5`)
+- **`dns`**: `--all-records` (paginate all API pages and remove the 50-record cap), `--max-pages N` (requires `--all-records`)
+
+`-h` / `--help` prints usage for the CLI.
 
 ### Examples
 
 ```bash
-# Host lookup, single IP and batch from file
+# Check plan and credits
+./shodan-go info
+./shodan-go info --format json
+
+# Host lookup (single IP, JSON, or resilient batch)
 ./shodan-go host 8.8.8.8
-./shodan-go host --input ips.txt
+./shodan-go host --format json --history 8.8.8.8
+./shodan-go host --input ips.txt --continue-on-error --format ndjson
 
-# Search: first page, a specific page, all pages
+# Search: single page, facets, all pages, or resume from page 38
 ./shodan-go search "apache country:PL"
-./shodan-go search --page 3 "nginx country:DE"
-./shodan-go search --all --out results.json "webcam country:PL"
+./shodan-go search --facets country:10,port:5 "nginx"
+./shodan-go search --page 38 --all --max-pages 5 --out results.json "webcam country:PL"
 
-# Cap an --all search to the first 3 pages
-./shodan-go search --all --max-pages 3 "apache country:PL"
+# Pipe clean NDJSON straight into jq
+./shodan-go search --format ndjson "nginx country:DE" | jq -r '.ip_str'
 
-# Machine-readable output
-./shodan-go search --format json "apache country:PL"
-./shodan-go search --format ndjson --no-header "nginx country:DE"
+# Count and facet breakdowns without consuming credits
+./shodan-go count --facets country:10,port:5 "apache"
+./shodan-go count --facets org:10 --format json "nginx country:PL"
 
-# CI: fail if not every page could be fetched
-./shodan-go search --all --fail-on-partial "nginx country:DE"
-
-# Count without using credits
-./shodan-go count "apache country:PL"
-
-# DNS records (capped at 50, or full with --all-records)
+# DNS records (first page capped at 50, or full paginated fetch)
 ./shodan-go dns example.com
-./shodan-go dns --all-records example.com
+./shodan-go dns --all-records --format json example.com
 
 # Resolve and reverse DNS (positional or from stdin/file)
 ./shodan-go resolve google.com cloudflare.com
-cat hosts.txt | ./shodan-go resolve --input -
+cat hosts.txt | ./shodan-go resolve --input - --format tsv --no-header
 ./shodan-go reverse 8.8.8.8 1.1.1.1
 
-# Public IP
-./shodan-go myip
+# Public IP and version
+./shodan-go myip --format json
+./shodan-go --version
 ```
 
 More automation snippets (count reports, NDJSON streaming, CI smoke tests,
@@ -145,10 +154,10 @@ PowerShell, Makefile) live in [docs/RECIPES.md](docs/RECIPES.md).
 
 In `--all` mode the CLI applies these safeguards between pages:
 
-- **Rate-limit delay:** 1-second pause between page requests.
-- **Retry with backoff:** each failed page is retried up to 3 times (2 s, 4 s, 6 s).
-- **Partial results preserved:** pages fetched so far are still printed and saved to `--out` if a later page fails.
-- **Resume hint:** on failure the CLI logs the failing page number; re-run with `--page N --all` to continue from there.
+- **Rate-limit delay:** 1-second context-aware pause between page requests.
+- **Smart retries with backoff:** transient errors (`429 Too Many Requests`, `5xx`, and network failures) are retried up to 3 times (2 s, 4 s, 6 s, honoring `Retry-After`). Permanent errors (`400`, `401`, `403`, `404`) fail fast without wasted retries.
+- **Partial results preserved:** if a later page fails or you press `Ctrl+C`, pages fetched so far are still printed and saved to `--out`.
+- **Resume support:** on failure or interruption, re-run with `--page N --all` to resume from page `N`.
 
 ```bash
 # Resume an interrupted search from page 38
@@ -163,54 +172,86 @@ In `--all` mode the CLI applies these safeguards between pages:
 | API key in error messages | `sanitizeErr` strips the key from `*url.Error` before logging |
 | URL/path injection via IP/domain | `url.PathEscape` applied before embedding in the URL path |
 | Output file path traversal | `filepath.Clean` plus a `..` traversal check (absolute paths allowed) |
-| Hanging requests | Every request uses `context.Context` and a 30 s client timeout |
+| Hanging requests | Every request uses `context.Context`, signal cancellation, and a configurable timeout (30 s default) |
 | Secret in source code | `SHODAN_API_KEY` is read from the environment only |
+
+## Using as a Go library
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"time"
+
+	shodan "github.com/mar0ls/shodan_go/api"
+)
+
+func main() {
+	client := shodan.NewClient(
+		os.Getenv("SHODAN_API_KEY"),
+		shodan.WithTimeout(15*time.Second),
+	)
+	res, err := client.CountHosts(context.Background(), "nginx", "country:5", "port:5")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("Total: %d\n", res.Total)
+}
+```
 
 ## Development
 
 ```bash
-# Build cross-platform binaries (see scripts/ for targets)
-./scripts/build.sh                 # local build -> ./shodan-go
-./scripts/build.sh linux-amd64     # cross-build
-./scripts/build.ps1 -Target local  # PowerShell equivalent
+# Build, test with race detector + coverage, lint, and regenerate docs
+make build
+make test
+make lint
+make docs
 
-# Test (with race detector) and coverage
-go test -race ./...
-go test -race -coverprofile=coverage.out ./...
-go tool cover -func=coverage.out
-
-# Lint and regenerate docs
-golangci-lint run -c ./.golangci.yml
-./scripts/generate_docs.py
+# Cross-platform builds (injecting version/commit/date)
+./scripts/build.sh linux-amd64
+./scripts/build.sh macos-arm64
+./scripts/build.sh windows-amd64
+./scripts/build.ps1 -Target local
 ```
 
-Coverage sits around 75-80%. The remaining uncovered lines are in `main()`,
-which needs a live API key to exercise.
+Test coverage sits around 90% across both the CLI and `api` packages.
 
 ## Project structure
 
 ```text
 .
-├── .github/workflows/   # CI: build matrix + race tests, coverage, lint
-├── api/                  # Shodan API client
-│   ├── shodan.go         # Client, options, sanitizeErr
-│   ├── api.go            # GetAPIInfo
-│   ├── host.go           # SearchHosts, GetHostByIP, CountHosts, host types
-│   ├── dns.go            # GetDomain, ResolveHostnames, ReverseIPs, MyIP
-│   └── *_test.go         # httptest-based API tests
-├── docs/                 # Generated reference + scripting recipes
-├── scripts/              # Build and docs-generation helpers
-├── main.go               # CLI entrypoint (all commands)
-├── main_test.go          # CLI unit tests
+├── .github/workflows/   # CI: build matrix, race tests, coverage, lint, docs check, checksummed releases
+├── api/                 # Importable Shodan API client (github.com/mar0ls/shodan_go/api)
+│   ├── shodan.go        # Client, Options, APIError, doJSON, sanitizeErr
+│   ├── api.go           # GetAPIInfo
+│   ├── host.go          # SearchHosts, GetHostByIP*, CountHosts, host & facet types
+│   ├── dns.go           # GetDomain*, ResolveHostnames, ReverseIPs, MyIP
+│   └── *_test.go        # httptest-based API tests
+├── docs/                # Generated reference + scripting recipes
+├── scripts/             # Build and docs-generation helpers
+├── main.go              # CLI entrypoint, usage, signal handling
+├── format.go            # Output formatters, input parsing, path validation, context sleep
+├── cmd_host.go          # host command
+├── cmd_search.go        # search command & retry logic
+├── cmd_count.go         # count command
+├── cmd_dns.go           # dns, resolve, reverse commands
+├── cmd_info.go          # info, myip, version helpers
+├── main_test.go         # Core CLI unit tests
+├── cli_features_test.go # Feature, resume, cancellation, and parser unit tests
+├── Makefile             # Dev & query shortcuts
 └── go.mod
 ```
 
 ## Documentation
 
-- [docs/DOCUMENTATION.md](docs/DOCUMENTATION.md): generated reference for all exported symbols.
+- [docs/DOCUMENTATION.md](docs/DOCUMENTATION.md): generated reference for all symbols and API contracts.
 - [docs/RECIPES.md](docs/RECIPES.md): Bash and PowerShell automation snippets.
 
 ## Contributing
 
-Issues and pull requests are welcome. Run `go test -race ./...` and
-`golangci-lint run ./...` before opening a PR.
+Issues and pull requests are welcome. Run `make test`, `make lint`, and `make docs` before opening a PR.

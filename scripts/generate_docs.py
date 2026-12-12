@@ -8,7 +8,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parent
 
 SOURCES = [
-    PROJECT_ROOT / "main.go",
+    *sorted(p for p in PROJECT_ROOT.glob("*.go") if not p.name.endswith("_test.go")),
     *sorted(p for p in (PROJECT_ROOT / "api").glob("*.go") if not p.name.endswith("_test.go")),
 ]
 OUT_DIR = PROJECT_ROOT / "docs"
@@ -23,9 +23,21 @@ CATEGORIES = [
     ("CLI", {
         ("type", "searchOptions"),
         ("type", "searchOutput"),
+        ("type", "hostOptions"),
+        ("type", "countOptions"),
+        ("type", "dnsOptions"),
+        ("type", "batchLookupOptions"),
         ("func", "parseSearchArgs"),
+        ("func", "parseHostArgs"),
+        ("func", "parseCountArgs"),
+        ("func", "parseDNSArgs"),
         ("func", "validateOutPath"),
+        ("func", "writeJSON"),
+        ("func", "writeJSONFile"),
         ("func", "formatLine"),
+        ("func", "formatTSVLine"),
+        ("func", "formatFacetsText"),
+        ("func", "sleepContext"),
         ("func", "fetchPageWithRetry"),
         ("func", "runHost"),
         ("func", "runSearch"),
@@ -33,19 +45,28 @@ CATEGORIES = [
         ("func", "runDNS"),
         ("func", "runResolve"),
         ("func", "runReverse"),
+        ("func", "runInfo"),
         ("func", "runMyIP"),
+        ("func", "formatVersion"),
+        ("func", "run"),
         ("func", "main"),
     }),
     ("API Client Core", {
         ("type", "Client"),
         ("type", "Option"),
+        ("type", "APIError"),
         ("func", "NewClient"),
         ("func", "WithBaseURL"),
+        ("func", "WithHTTPClient"),
+        ("func", "WithTimeout"),
+        ("func", "WithUserAgent"),
+        ("func", "IsRetryableError"),
     }),
     ("API Models", {
         ("type", "APIInfo"),
         ("type", "HostLocation"),
         ("type", "HostHTTP"),
+        ("type", "HostOptions"),
         ("type", "Meta"),
         ("type", "Host"),
         ("type", "FacetCount"),
@@ -58,8 +79,11 @@ CATEGORIES = [
         ("func", "GetAPIInfo"),
         ("func", "SearchHosts"),
         ("func", "GetHostByIP"),
+        ("func", "GetHostByIPWithOptions"),
         ("func", "CountHosts"),
         ("func", "GetDomain"),
+        ("func", "GetDomainPage"),
+        ("func", "GetDomainAll"),
         ("func", "ResolveHostnames"),
         ("func", "ReverseIPs"),
         ("func", "MyIP"),
@@ -67,37 +91,41 @@ CATEGORIES = [
 ]
 
 COMMAND_REFERENCE = [
-    ("host <ip>", "Fetch detailed host metadata for one IP address."),
-    ("host --input <file|->", "Fetch host metadata for multiple IPs from file/stdin."),
-    ("search [--page N] <query>", "Run one paginated search request and print results."),
-    ("search --all <query>", "Iterate all pages for a query (consumes query credits)."),
-    ("search --all --max-pages N <query>", "Cap pages fetched in --all mode for cost control."),
+    ("info [--format text|json] [--out <file>]", "Show API plan, query/scan credits, and capabilities."),
+    ("host [options] <ip>", "Fetch detailed host metadata (including tags/CVEs) for one IP address."),
+    ("host [options] --input <file|->", "Fetch host metadata for multiple IPs from file/stdin (supports --continue-on-error)."),
+    ("search [--page N] [--facets LIST] <query>", "Run one paginated search request and print results."),
+    ("search --all [--page N] [--max-pages M] <query>", "Iterate pages from --page to the last (resumable, consumes query credits)."),
     ("search --all --fail-on-partial <query>", "Return non-zero when all pages cannot be fetched."),
-    ("search --out <file> <query>", "Save full JSON output to a file with safe path checks."),
-    ("count <query>", "Return only the total number of matches (does not consume query credits)."),
-    ("dns [--all-records] <domain>", "Fetch DNS records and subdomains for a domain."),
-    ("resolve [--input <file|->] <hostname> [...]", "Resolve hostnames from args and/or input file/stdin."),
-    ("reverse [--input <file|->] <ip> [...]", "Reverse-resolve IPs from args and/or input file/stdin."),
-    ("myip", "Return your public IP as seen by Shodan."),
+    ("search --format text|json|ndjson|tsv --out <file> <query>", "Output search results in machine-readable formats and/or save JSON snapshot."),
+    ("count [--facets LIST] [--format text|json] [--out <file>] <query>", "Return total matches and optional facet breakdowns without consuming query credits."),
+    ("dns [--all-records] [--max-pages N] [--format text|json] <domain>", "Fetch DNS records and subdomains (paginated with --all-records)."),
+    ("resolve [--input <file|->] [--format text|json|tsv] <hostname> [...]", "Resolve hostnames in automatic batches of 100."),
+    ("reverse [--input <file|->] [--format text|json|tsv] <ip> [...]", "Reverse-resolve IPs in automatic batches of 100."),
+    ("myip [--format text|json] [--out <file>]", "Return your public IP as seen by Shodan."),
+    ("version / --version", "Print CLI version, commit, and build timestamp."),
 ]
 
 API_CONTRACTS = [
-    ("GetAPIInfo(ctx)", "ctx context.Context", "*APIInfo", "network error, non-200 API status, JSON decode error"),
-    ("SearchHosts(ctx, query, page)", "ctx context.Context, query string, page >= 1", "*SearchResult", "network error, non-200 API status, JSON decode error"),
-    ("GetHostByIP(ctx, ip)", "ctx context.Context, IPv4/IPv6 as string", "*Host", "network error, non-200 API status, JSON decode error"),
-    ("CountHosts(ctx, query, facets...)", "ctx context.Context, query string, optional facets", "*CountResult", "network error, non-200 API status, JSON decode error"),
-    ("GetDomain(ctx, domain)", "ctx context.Context, domain string", "*DomainInfo", "network error, non-200 API status, JSON decode error"),
-    ("ResolveHostnames(ctx, hostnames...)", "ctx context.Context, one or more hostnames", "map[string]string", "network error, non-200 API status, JSON decode error"),
-    ("ReverseIPs(ctx, ips...)", "ctx context.Context, one or more IPs", "map[string][]string", "network error, non-200 API status, JSON decode error"),
-    ("MyIP(ctx)", "ctx context.Context", "string", "network error, non-200 API status, JSON decode error"),
+    ("GetAPIInfo(ctx)", "ctx context.Context", "*APIInfo", "network error, *APIError, JSON decode error"),
+    ("SearchHosts(ctx, query, page, facets...)", "ctx context.Context, query string, page >= 1, optional facets", "*SearchResult", "network error, *APIError, JSON decode error"),
+    ("GetHostByIP(ctx, ip)", "ctx context.Context, IPv4/IPv6 as string", "*Host", "network error, *APIError, JSON decode error"),
+    ("GetHostByIPWithOptions(ctx, ip, opts)", "ctx context.Context, IP string, HostOptions{History, Minify}", "*Host", "network error, *APIError, JSON decode error"),
+    ("CountHosts(ctx, query, facets...)", "ctx context.Context, query string, optional facets (e.g. country:10)", "*CountResult", "network error, *APIError, JSON decode error"),
+    ("GetDomain(ctx, domain)", "ctx context.Context, domain string", "*DomainInfo", "network error, *APIError, JSON decode error"),
+    ("GetDomainPage(ctx, domain, page)", "ctx context.Context, domain string, 1-based page", "*DomainInfo", "network error, *APIError, JSON decode error"),
+    ("GetDomainAll(ctx, domain, maxPages)", "ctx context.Context, domain string, maxPages (0 = unlimited)", "*DomainInfo", "network error, *APIError, JSON decode error"),
+    ("ResolveHostnames(ctx, hostnames...)", "ctx context.Context, one or more hostnames (auto-batched by 100)", "map[string]string", "network error, *APIError, JSON decode error"),
+    ("ReverseIPs(ctx, ips...)", "ctx context.Context, one or more IPs (auto-batched by 100)", "map[string][]string", "network error, *APIError, JSON decode error"),
+    ("MyIP(ctx)", "ctx context.Context", "string", "network error, *APIError, JSON decode error"),
 ]
 
 OPERATION_MODEL_LINKS = [
     ("GetAPIInfo()", "APIInfo"),
     ("SearchHosts()", "SearchResult, Host, FacetCount"),
-    ("GetHostByIP()", "Host, HostLocation, HostHTTP, Meta"),
+    ("GetHostByIP() / GetHostByIPWithOptions()", "Host, HostOptions, HostLocation, HostHTTP, Meta"),
     ("CountHosts()", "CountResult, FacetCount"),
-    ("GetDomain()", "DomainInfo, DNSRecord"),
+    ("GetDomain() / GetDomainPage() / GetDomainAll()", "DomainInfo, DNSRecord"),
     ("ResolveHostnames()", "map[string]string"),
     ("ReverseIPs()", "map[string][]string"),
     ("MyIP()", "string"),
@@ -274,6 +302,7 @@ def render_md(package_docs: dict[str, list[str]], blocks: list[dict]):
         # Quick start
         f.write("## Quick start\n\n")
         f.write("```go\n")
+        f.write("import shodan \"github.com/mar0ls/shodan_go/api\"\n\n")
         f.write("apiKey := os.Getenv(\"SHODAN_API_KEY\")\n")
         f.write("client := shodan.NewClient(apiKey)\n\n")
         f.write("ctx := context.Background()\n\n")
@@ -315,23 +344,24 @@ def render_md(package_docs: dict[str, list[str]], blocks: list[dict]):
 
         # Errors and limits
         f.write("## Error handling & limits\n\n")
-        f.write("- All API calls return an error for network failures and non-200 Shodan responses.\n")
-        f.write("- All errors include operation context: `GetAPIInfo: decode response: ...`.\n")
+        f.write("- All API calls return typed `*shodan.APIError` errors (including Shodan's JSON error message and `Retry-After` header) for non-200 responses.\n")
+        f.write("- All errors include operation context: `GetAPIInfo: shodan API error: 401 Unauthorized: Invalid API key`.\n")
         f.write("- Network errors are sanitized: the API key is **never** included in error messages.\n")
-        f.write("- Search pagination uses 100 results per page; `--all` consumes additional query credits.\n")
-        f.write("- CLI exits early when `SHODAN_API_KEY` is missing.\n")
+        f.write("- Search pagination uses 100 results per page; `--all` resumes from `--page N` and preserves partial results on error or `Ctrl+C`.\n")
+        f.write("- Retries only trigger on transient errors (`429`, `5xx`, network failures) and respect `Retry-After`.\n")
+        f.write("- CLI exits early when `SHODAN_API_KEY` is missing (except for `--help` and `--version`).\n")
         f.write("- `--out` path is sanitized: absolute paths and relative paths are allowed, but upward traversal (`..`) is rejected.\n\n")
         f.write("### Security notes\n\n")
         f.write("| Concern | Mitigation |\n")
         f.write("|---------|------------|\n")
         f.write("| API key in URLs | Encoded via `url.Values`, never raw in `fmt.Sprintf` |\n")
         f.write("| API key in error logs | Stripped by `sanitizeErr` via `*url.Error` unwrap |\n")
-        f.write("| IP path injection | Input encoded with `url.PathEscape` before use in URL |\n")
+        f.write("| IP / domain path injection | Input encoded with `url.PathEscape` before use in URL |\n")
         f.write("| Output path traversal | `filepath.Clean` + dotdot traversal check (absolute paths allowed) |\n")
-        f.write("| Context / timeout | Every HTTP call uses `context.Context` + 30 s client timeout |\n")
+        f.write("| Context / timeout | Every HTTP call uses `context.Context` + configurable timeout (30 s default) and signal cancellation |\n")
         f.write("\n")
         f.write("- Example (`SHODAN_API_KEY` missing): `SHODAN_API_KEY environment variable not set`.\n")
-        f.write("- Example (API non-200): `GetHostByIP 8.8.8.8: shodan API error: 404 Not Found`.\n\n")
+        f.write("- Example (API non-200): `GetHostByIP 8.8.8.8: shodan API error: 404 Not Found: No information available for that IP.`.\n\n")
         f.write("---\n\n")
 
         # Package-level overview

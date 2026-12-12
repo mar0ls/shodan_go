@@ -12,8 +12,14 @@ set -euo pipefail
 query='apache country:PL'
 timestamp="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
 
-total="$(./shodan-go count "$query" | awk '/Total results:/ {print $3}')"
+total="$(./shodan-go count --format json "$query" | jq -r '.total')"
 printf '%s query=%q total=%s\n' "$timestamp" "$query" "$total" >> shodan-counts.log
+```
+
+With top country and port facets (still 0 query credits):
+
+```bash
+./shodan-go count --facets country:10,port:5 "$query"
 ```
 
 ## 2. Save a search snapshot and extract unique IPs
@@ -116,6 +122,7 @@ set -euo pipefail
 
 : "${SHODAN_API_KEY:?SHODAN_API_KEY is required}"
 
+./shodan-go info --format json > /dev/null
 ./shodan-go myip > /dev/null
 ./shodan-go count 'ssl cert.subject.cn:example.com' > /dev/null
 echo "Shodan CLI checks: OK"
