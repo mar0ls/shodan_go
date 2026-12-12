@@ -245,7 +245,7 @@ make docs
 ./scripts/build.ps1 -Target local
 ```
 
-Test coverage is above 80% for the CLI and above 90% for the `api` package.
+Test coverage is around 95% for the CLI and above 95% for the `api` package.
 
 ## Project structure
 
