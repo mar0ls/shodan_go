@@ -1,7 +1,15 @@
 # Scripting Recipes
 
 Bash and PowerShell snippets for common automation tasks. All snippets assume
-`shodan-go` is on your `PATH` (or adjust the path) and `SHODAN_API_KEY` is set.
+`shodan-go` is on your `PATH` (or adjust the path) and `SHODAN_API_KEY` is set
+(except `internetdb`, which requires no API key).
+
+## 0. Fast free CVE/port enrichment via InternetDB (no API key)
+
+```bash
+./shodan-go internetdb --input ips.txt --concurrency 8 --continue-on-error \
+  --format csv --fields ip,ports,hostnames,vulns > internetdb-report.csv
+```
 
 ## 1. Nightly count report (no query credits consumed)
 

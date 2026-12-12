@@ -5,6 +5,7 @@
 [![Test](https://github.com/mar0ls/shodan_go/actions/workflows/test.yml/badge.svg)](https://github.com/mar0ls/shodan_go/actions/workflows/test.yml)
 [![Lint](https://img.shields.io/badge/lint-golangci--lint-blue)](.golangci.yml)
 [![Release](https://img.shields.io/github/v/release/mar0ls/shodan_go)](https://github.com/mar0ls/shodan_go/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 A fast, zero-dependency command-line interface and Go client for the Shodan API.
 
@@ -15,11 +16,13 @@ host lookup, paginated search, facet aggregations, count, DNS records, hostname 
 
 ## Features
 
-- Nine commands: `host`, `search`, `count`, `dns`, `resolve`, `reverse`, `info`, `myip`, `version`
-- Clean `stdout` for pipes (`jq`, `awk`, CI) with consistent `--format` (`text`, `json`, `ndjson`, `tsv`) and `--out <file>` across commands
+- Twelve commands: `internetdb`, `host`, `search`, `count`, `dns`, `resolve`, `reverse`, `scan`, `alert`, `info`, `myip`, `version`
+- **Free zero-key enrichment** via `internetdb` (ports, CPEs, hostnames, tags, CVEs — no `SHODAN_API_KEY` or credits needed)
+- Clean `stdout` for pipes (`jq`, `awk`, Excel/Sheets, CI) with `--format` (`text`, `json`, `ndjson`, `tsv`, `csv`), custom `--fields`, and `--out <file>`
 - Resumable search pagination (`--page N --all`) with `--max-pages`, `--fail-on-partial`, `--fail-on-empty`, smart retries (`429`/`5xx` + `Retry-After`), and graceful `Ctrl+C` partial saves
 - Facet aggregations (`--facets country:10,port:5`) on both `count` (zero credits) and `search`
-- Rich `host` output (`Tags`, `Vulns`/CVEs, `--history`, `--minify`) and resilient batch lookups (`--input`, `--continue-on-error`)
+- Rich `host` output (`Tags`, `Vulns`/CVEs, `--history`, `--minify`) and concurrent resilient batch lookups (`--input`, `--concurrency N`, `--continue-on-error`)
+- On-demand scanning (`scan submit|status|list`) and network monitoring alerts (`alert list|info|create|delete`)
 - Full DNS pagination (`dns --all-records`) and automatic 100-item batching for `resolve` and `reverse`
 - API key read from the environment only, never hardcoded or leaked in error messages
 
@@ -80,14 +83,17 @@ export SHODAN_API_KEY="your_api_key"
 
 | Command | Description |
 |---|---|
+| `internetdb [options] <ip> [...]` | Fast free lookup via Shodan InternetDB (**no API key required**) |
 | `info [--format text\|json] [--out <file>]` | Show API plan, remaining query/scan credits, and capabilities |
 | `host [options] <ip>` | Detailed information (ports, tags, CVEs) for one host IP |
-| `host [options] --input <file\|->` | Batch host lookup from file/stdin (`--continue-on-error` supported) |
+| `host [options] --input <file\|->` | Concurrent batch host lookup (`--concurrency`, `--continue-on-error`) |
 | `search [options] <query>` | Search hosts by Shodan query (100 results/page) |
 | `count [options] <query>` | Count results and facets **without consuming query credits** |
 | `dns [options] <domain>` | DNS records and subdomains (`--all-records` paginates all pages) |
 | `resolve [options] <hostname> [...]` | Resolve hostnames to IPs (auto-batched in chunks of 100) |
 | `reverse [options] <ip> [...]` | Reverse DNS for IPs (auto-batched in chunks of 100) |
+| `scan <submit\|status\|list> [...]` | Submit on-demand scans (scan credits), check status, or list scans |
+| `alert <list\|info\|create\|delete> [...]` | Manage Shodan network monitoring alerts for IP/CIDR ranges |
 | `myip [--format text\|json] [--out <file>]` | Show your public IP as seen by Shodan |
 | `version` / `--version` | Show CLI version, commit, and build timestamp |
 
@@ -95,36 +101,51 @@ export SHODAN_API_KEY="your_api_key"
 
 | Option | Supported commands | Description |
 |---|---|---|
-| `--format F` | all API commands | Output format: `text`, `json` (plus `ndjson` on `search`/`host`, `tsv` on `search`/`resolve`/`reverse`) |
+| `--format F` | all API commands | Output format: `text`, `json`, plus `ndjson`/`tsv`/`csv` (`search`, `host`, `internetdb`) and `tsv` (`resolve`, `reverse`) |
+| `--fields LIST` | `search`, `host`, `internetdb` | Custom comma-separated columns for `tsv`/`csv` output |
 | `--out <file>` | all API commands | Write JSON output to a file (relative or absolute path) |
-| `--input <file\|->` | `host`, `resolve`, `reverse` | Read newline-separated targets from file or stdin (`#` comments ignored) |
-| `--no-header` | `search`, `resolve`, `reverse` | Suppress header/metadata lines in `text`/`tsv` output |
+| `--input <file\|->` | `host`, `internetdb`, `resolve`, `reverse`, `scan`, `alert` | Read newline-separated targets from file or stdin (`#` comments ignored) |
+| `--no-header` | `search`, `host`, `internetdb`, `resolve`, `reverse` | Suppress header/metadata lines in `text`/`tsv`/`csv` output |
 
 ### Command-specific options
 
-- **`host`**: `--history` (historical banners), `--minify` (open ports + core metadata), `--continue-on-error` (keep going past errors like 404 in `--input` batch mode)
-- **`search`**: `--page N` (start page; resumes when combined with `--all`), `--all`, `--max-pages N`, `--facets LIST`, `--fail-on-empty`, `--fail-on-partial`
+- **`internetdb`**: `--concurrency N` (default `4`), `--continue-on-error`, `--fields` (`ip,ports,hostnames,tags,vulns,cpes`)
+- **`host`**: `--concurrency N` (default `1`), `--history`, `--minify`, `--continue-on-error`, `--fields` (`ip_str,port,ports,transport,org,isp,asn,os,product,version,http_title,country,country_code,city,hostnames,domains,tags,vulns,timestamp`)
+- **`search`**: `--page N` (start page; resumes when combined with `--all`), `--all`, `--max-pages N`, `--facets LIST`, `--fields`, `--fail-on-empty`, `--fail-on-partial`
 - **`count`**: `--facets LIST` (e.g. `country:10,port:5`)
 - **`dns`**: `--all-records` (paginate all API pages and remove the 50-record cap), `--max-pages N` (requires `--all-records`)
+- **`scan`**: `submit [--input <file\|->] <ip\|cidr> [...]`, `status <id>`, `list`
+- **`alert`**: `list`, `info <id>`, `create --name <name> [--expires <sec>] [--input <file\|->] <ip\|cidr> [...]`, `delete <id>`
 
 `-h` / `--help` prints usage for the CLI.
 
 ### Examples
 
 ```bash
+# Free instant lookup (no SHODAN_API_KEY required!)
+./shodan-go internetdb 1.1.1.1 8.8.8.8
+./shodan-go internetdb --input ips.txt --concurrency 8 --continue-on-error --format csv --fields ip,ports,vulns
+
 # Check plan and credits
 ./shodan-go info
 ./shodan-go info --format json
 
-# Host lookup (single IP, JSON, or resilient batch)
+# Host lookup (single IP, JSON, or concurrent resilient batch)
 ./shodan-go host 8.8.8.8
 ./shodan-go host --format json --history 8.8.8.8
-./shodan-go host --input ips.txt --continue-on-error --format ndjson
+./shodan-go host --input ips.txt --concurrency 4 --continue-on-error --format csv --fields ip_str,org,ports,vulns
 
-# Search: single page, facets, all pages, or resume from page 38
+# Search: single page, facets, custom CSV report, or resume from page 38
 ./shodan-go search "apache country:PL"
 ./shodan-go search --facets country:10,port:5 "nginx"
+./shodan-go search --format csv --fields ip_str,port,org,vulns "apache country:PL" > report.csv
 ./shodan-go search --page 38 --all --max-pages 5 --out results.json "webcam country:PL"
+
+# On-demand scanning & network monitoring alerts
+./shodan-go scan submit 8.8.8.8 1.1.1.1
+./shodan-go scan list
+./shodan-go alert create --name "Production" 198.20.69.0/24
+./shodan-go alert list
 
 # Pipe clean NDJSON straight into jq
 ./shodan-go search --format ndjson "nginx country:DE" | jq -r '.ip_str'
@@ -247,11 +268,11 @@ Test coverage sits around 90% across both the CLI and `api` packages.
 └── go.mod
 ```
 
-## Documentation
+## Documentation & Community
 
 - [docs/DOCUMENTATION.md](docs/DOCUMENTATION.md): generated reference for all symbols and API contracts.
 - [docs/RECIPES.md](docs/RECIPES.md): Bash and PowerShell automation snippets.
-
-## Contributing
-
-Issues and pull requests are welcome. Run `make test`, `make lint`, and `make docs` before opening a PR.
+- [CHANGELOG.md](CHANGELOG.md): version history.
+- [CONTRIBUTING.md](CONTRIBUTING.md): development guidelines.
+- [SECURITY.md](SECURITY.md): security policy and reporting.
+- [LICENSE](LICENSE): MIT License.

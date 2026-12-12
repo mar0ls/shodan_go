@@ -44,17 +44,20 @@ fmt.Println(host.IPString, host.Org)
 
 | Command | Purpose |
 |---------|---------|
+| `internetdb [options] <ip> [...]` | Fast free lookup via Shodan InternetDB (no API key or credits required). |
 | `info [--format text|json] [--out <file>]` | Show API plan, query/scan credits, and capabilities. |
 | `host [options] <ip>` | Fetch detailed host metadata (including tags/CVEs) for one IP address. |
-| `host [options] --input <file|->` | Fetch host metadata for multiple IPs from file/stdin (supports --continue-on-error). |
+| `host [options] --input <file|->` | Fetch host metadata concurrently (--concurrency N, --continue-on-error, csv/tsv/json). |
 | `search [--page N] [--facets LIST] <query>` | Run one paginated search request and print results. |
 | `search --all [--page N] [--max-pages M] <query>` | Iterate pages from --page to the last (resumable, consumes query credits). |
 | `search --all --fail-on-partial <query>` | Return non-zero when all pages cannot be fetched. |
-| `search --format text|json|ndjson|tsv --out <file> <query>` | Output search results in machine-readable formats and/or save JSON snapshot. |
+| `search --format text|json|ndjson|tsv|csv [--fields LIST] <query>` | Output search results in machine-readable formats with optional custom columns. |
 | `count [--facets LIST] [--format text|json] [--out <file>] <query>` | Return total matches and optional facet breakdowns without consuming query credits. |
 | `dns [--all-records] [--max-pages N] [--format text|json] <domain>` | Fetch DNS records and subdomains (paginated with --all-records). |
 | `resolve [--input <file|->] [--format text|json|tsv] <hostname> [...]` | Resolve hostnames in automatic batches of 100. |
 | `reverse [--input <file|->] [--format text|json|tsv] <ip> [...]` | Reverse-resolve IPs in automatic batches of 100. |
+| `scan <submit|status|list> [...]` | Submit on-demand scans (consumes scan credits), check status, or list scans. |
+| `alert <list|info|create|delete> [...]` | Manage Shodan network monitoring alerts for IP/CIDR ranges. |
 | `myip [--format text|json] [--out <file>]` | Return your public IP as seen by Shodan. |
 | `version / --version` | Print CLI version, commit, and build timestamp. |
 
@@ -65,6 +68,7 @@ fmt.Println(host.IPString, host.Org)
 | Method | Input | Output | Errors |
 |--------|-------|--------|--------|
 | `GetAPIInfo(ctx)` | ctx context.Context | *APIInfo | network error, *APIError, JSON decode error |
+| `GetInternetDB(ctx, ip)` | ctx context.Context, IPv4/IPv6 string (no API key required) | *InternetDBHost | network error, *APIError, JSON decode error |
 | `SearchHosts(ctx, query, page, facets...)` | ctx context.Context, query string, page >= 1, optional facets | *SearchResult | network error, *APIError, JSON decode error |
 | `GetHostByIP(ctx, ip)` | ctx context.Context, IPv4/IPv6 as string | *Host | network error, *APIError, JSON decode error |
 | `GetHostByIPWithOptions(ctx, ip, opts)` | ctx context.Context, IP string, HostOptions{History, Minify} | *Host | network error, *APIError, JSON decode error |
@@ -74,6 +78,13 @@ fmt.Println(host.IPString, host.Org)
 | `GetDomainAll(ctx, domain, maxPages)` | ctx context.Context, domain string, maxPages (0 = unlimited) | *DomainInfo | network error, *APIError, JSON decode error |
 | `ResolveHostnames(ctx, hostnames...)` | ctx context.Context, one or more hostnames (auto-batched by 100) | map[string]string | network error, *APIError, JSON decode error |
 | `ReverseIPs(ctx, ips...)` | ctx context.Context, one or more IPs (auto-batched by 100) | map[string][]string | network error, *APIError, JSON decode error |
+| `RequestScan(ctx, ips...)` | ctx context.Context, one or more IPs or CIDRs | *ScanSubmitResult | validation error, network error, *APIError, JSON decode error |
+| `GetScanStatus(ctx, id)` | ctx context.Context, scan ID | *ScanStatus | validation error, network error, *APIError, JSON decode error |
+| `ListScans(ctx)` | ctx context.Context | *ScanListResult | network error, *APIError, JSON decode error |
+| `ListAlerts(ctx)` | ctx context.Context | []Alert | network error, *APIError, JSON decode error |
+| `GetAlert(ctx, id)` | ctx context.Context, alert ID | *Alert | validation error, network error, *APIError, JSON decode error |
+| `CreateAlert(ctx, name, ips, expires)` | ctx context.Context, name, IPs/CIDRs, optional expires seconds | *Alert | validation error, network error, *APIError, JSON decode error |
+| `DeleteAlert(ctx, id)` | ctx context.Context, alert ID | error | validation error, network error, *APIError |
 | `MyIP(ctx)` | ctx context.Context | string | network error, *APIError, JSON decode error |
 
 ---
@@ -83,12 +94,15 @@ fmt.Println(host.IPString, host.Org)
 | Operation | Main models involved |
 |-----------|-----------------------|
 | `GetAPIInfo()` | APIInfo |
+| `GetInternetDB()` | InternetDBHost |
 | `SearchHosts()` | SearchResult, Host, FacetCount |
 | `GetHostByIP() / GetHostByIPWithOptions()` | Host, HostOptions, HostLocation, HostHTTP, Meta |
 | `CountHosts()` | CountResult, FacetCount |
 | `GetDomain() / GetDomainPage() / GetDomainAll()` | DomainInfo, DNSRecord |
 | `ResolveHostnames()` | map[string]string |
 | `ReverseIPs()` | map[string][]string |
+| `RequestScan() / GetScanStatus() / ListScans()` | ScanSubmitResult, ScanStatus, ScanListResult |
+| `ListAlerts() / GetAlert() / CreateAlert() / DeleteAlert()` | Alert, AlertFilters, CreateAlertRequest |
 | `MyIP()` | string |
 
 ---
@@ -122,7 +136,7 @@ fmt.Println(host.IPString, host.Org)
 
 ### `main`
 
-Command main is a CLI for querying Shodan host, search, DNS, and account endpoints.
+Command main is a CLI for querying Shodan host, search, DNS, InternetDB, scan, alert, and account endpoints.
 
 ### `shodan`
 
@@ -134,6 +148,7 @@ Package shodan provides a small client for the Shodan API.
 
 | Symbol | Source | Description |
 |--------|--------|-------------|
+| `runAlert()` | `cmd_alert.go` | runAlert dispatches network alert subcommands: list, info, create, delete. |
 | `countOptions` | `cmd_count.go` | countOptions stores parsed flags and query text for the count command. |
 | `parseCountArgs()` | `cmd_count.go` | parseCountArgs parses flags and query tokens for the count command. |
 | `runCount()` | `cmd_count.go` | runCount prints the number of results (and optional facet aggregations) for a query |
@@ -149,6 +164,10 @@ Package shodan provides a small client for the Shodan API.
 | `runInfo()` | `cmd_info.go` | runInfo displays Shodan API account plan, credits, and capabilities. |
 | `runMyIP()` | `cmd_info.go` | runMyIP prints the caller's public IP address. |
 | `formatVersion()` | `cmd_info.go` | formatVersion formats build version metadata injected via -ldflags. |
+| `internetDBOptions` | `cmd_internetdb.go` | internetDBOptions stores parsed flags and targets for the internetdb command. |
+| `parseInternetDBArgs()` | `cmd_internetdb.go` | parseInternetDBArgs parses flags and target IP(s) for the internetdb command. |
+| `runInternetDB()` | `cmd_internetdb.go` | runInternetDB queries Shodan InternetDB for one or more IPs without requiring an API key. |
+| `runScan()` | `cmd_scan.go` | runScan dispatches on-demand scan subcommands: submit, status, list. |
 | `searchOptions` | `cmd_search.go` | searchOptions stores parsed flags and query text for the search command. |
 | `searchOutput` | `cmd_search.go` | searchOutput is the JSON snapshot written to --out and --format json. |
 | `parseSearchArgs()` | `cmd_search.go` | parseSearchArgs accepts flags in any order, then treats remaining tokens as query text. |
@@ -157,12 +176,21 @@ Package shodan provides a small client for the Shodan API.
 | `validateOutPath()` | `format.go` | validateOutPath returns an error if the path contains ".." traversal components. |
 | `writeJSON()` | `format.go` | writeJSON encodes payload as indented JSON followed by a newline. |
 | `writeJSONFile()` | `format.go` | writeJSONFile validates path and writes payload as indented JSON with 0600 permissions. |
+| `parseFieldsFlag()` | `format.go` | parseFieldsFlag parses and validates a comma-separated --fields list against allowed names. |
+| `hostFieldValue()` | `format.go` | hostFieldValue extracts a named field from a Shodan Host as a string. |
+| `internetDBFieldValue()` | `format.go` | internetDBFieldValue extracts a named field from an InternetDBHost as a string. |
+| `writeTabular()` | `format.go` | writeTabular renders headers and rows as either TSV or RFC 4180 CSV. |
 | `formatFacetsText()` | `format.go` | formatFacetsText prints aggregated facet buckets in sorted facet-name order. |
 | `formatLine()` | `format.go` | formatLine builds one readable console row for search results. |
 | `formatTSVLine()` | `format.go` | formatTSVLine renders one host row as tab-separated values for script-friendly output. |
 | `sleepContext()` | `format.go` | sleepContext waits for duration d or returns early if ctx is canceled. |
+| `runConcurrent()` | `format.go` | runConcurrent executes fn across items with up to concurrency workers, preserving input order. |
 | `run()` | `main.go` | run executes the CLI given arguments, environment lookup, IO streams, and client factory. |
 | `main()` | `main.go` | main dispatches CLI commands with signal-aware cancellation. |
+
+### `runAlert()`
+
+runAlert dispatches network alert subcommands: list, info, create, delete.
 
 ### `countOptions`
 
@@ -226,6 +254,22 @@ runMyIP prints the caller's public IP address.
 
 formatVersion formats build version metadata injected via -ldflags.
 
+### `internetDBOptions`
+
+internetDBOptions stores parsed flags and targets for the internetdb command.
+
+### `parseInternetDBArgs()`
+
+parseInternetDBArgs parses flags and target IP(s) for the internetdb command.
+
+### `runInternetDB()`
+
+runInternetDB queries Shodan InternetDB for one or more IPs without requiring an API key.
+
+### `runScan()`
+
+runScan dispatches on-demand scan subcommands: submit, status, list.
+
 ### `searchOptions`
 
 searchOptions stores parsed flags and query text for the search command.
@@ -264,6 +308,22 @@ writeJSON encodes payload as indented JSON followed by a newline.
 
 writeJSONFile validates path and writes payload as indented JSON with 0600 permissions.
 
+### `parseFieldsFlag()`
+
+parseFieldsFlag parses and validates a comma-separated --fields list against allowed names.
+
+### `hostFieldValue()`
+
+hostFieldValue extracts a named field from a Shodan Host as a string.
+
+### `internetDBFieldValue()`
+
+internetDBFieldValue extracts a named field from an InternetDBHost as a string.
+
+### `writeTabular()`
+
+writeTabular renders headers and rows as either TSV or RFC 4180 CSV.
+
 ### `formatFacetsText()`
 
 formatFacetsText prints aggregated facet buckets in sorted facet-name order.
@@ -279,6 +339,11 @@ formatTSVLine renders one host row as tab-separated values for script-friendly o
 ### `sleepContext()`
 
 sleepContext waits for duration d or returns early if ctx is canceled.
+
+### `runConcurrent()`
+
+runConcurrent executes fn across items with up to concurrency workers, preserving input order.
+When continueOnError is false, the first error cancels remaining work.
 
 ### `run()`
 
@@ -298,6 +363,7 @@ main dispatches CLI commands with signal-aware cancellation.
 | `IsRetryableError()` | `api/shodan.go` | IsRetryableError reports whether an error returned by Client methods is transient |
 | `Option` | `api/shodan.go` | Option configures a Client. |
 | `WithBaseURL()` | `api/shodan.go` | WithBaseURL overrides the default API base URL. Primarily used in tests. |
+| `WithInternetDBURL()` | `api/shodan.go` | WithInternetDBURL overrides the default InternetDB base URL. Primarily used in tests. |
 | `WithHTTPClient()` | `api/shodan.go` | WithHTTPClient overrides the underlying *http.Client used for API requests. |
 | `WithTimeout()` | `api/shodan.go` | WithTimeout configures the HTTP client timeout for API requests. |
 | `WithUserAgent()` | `api/shodan.go` | WithUserAgent sets the User-Agent header sent with every API request. |
@@ -320,6 +386,10 @@ Option configures a Client.
 ### `WithBaseURL()`
 
 WithBaseURL overrides the default API base URL. Primarily used in tests.
+
+### `WithInternetDBURL()`
+
+WithInternetDBURL overrides the default InternetDB base URL. Primarily used in tests.
 
 ### `WithHTTPClient()`
 
@@ -347,6 +417,9 @@ NewClient returns a Client with a 30 s HTTP timeout.
 
 | Symbol | Source | Description |
 |--------|--------|-------------|
+| `AlertFilters` | `api/alert.go` | AlertFilters specifies the IP addresses or CIDR ranges monitored by a network alert. |
+| `Alert` | `api/alert.go` | Alert represents a Shodan network monitoring alert. |
+| `CreateAlertRequest` | `api/alert.go` | CreateAlertRequest is the JSON payload sent to POST /shodan/alert. |
 | `APIInfo` | `api/api.go` | APIInfo contains account credits and plan capabilities. |
 | `DomainInfo` | `api/dns.go` | DomainInfo contains DNS records and subdomains for a domain. |
 | `DNSRecord` | `api/dns.go` | DNSRecord is a single DNS entry returned by the domain lookup endpoint. |
@@ -358,6 +431,22 @@ NewClient returns a Client with a 30 s HTTP timeout.
 | `FacetCount` | `api/host.go` | FacetCount represents one bucket in aggregated facet results. |
 | `SearchResult` | `api/host.go` | SearchResult is the paginated response returned by host search. |
 | `CountResult` | `api/host.go` | CountResult holds the total number of results for a search query. |
+| `InternetDBHost` | `api/internetdb.go` | InternetDBHost contains fast host enrichment data from Shodan InternetDB. |
+| `ScanSubmitResult` | `api/scan.go` | ScanSubmitResult is returned by POST /shodan/scan when submitting an on-demand scan. |
+| `ScanStatus` | `api/scan.go` | ScanStatus describes the progress and metadata of an on-demand scan. |
+| `ScanListResult` | `api/scan.go` | ScanListResult contains previously submitted on-demand scans. |
+
+### `AlertFilters`
+
+AlertFilters specifies the IP addresses or CIDR ranges monitored by a network alert.
+
+### `Alert`
+
+Alert represents a Shodan network monitoring alert.
+
+### `CreateAlertRequest`
+
+CreateAlertRequest is the JSON payload sent to POST /shodan/alert.
 
 ### `APIInfo`
 
@@ -403,12 +492,33 @@ SearchResult is the paginated response returned by host search.
 
 CountResult holds the total number of results for a search query.
 
+### `InternetDBHost`
+
+InternetDBHost contains fast host enrichment data from Shodan InternetDB.
+InternetDB does not require an API key or query credits.
+
+### `ScanSubmitResult`
+
+ScanSubmitResult is returned by POST /shodan/scan when submitting an on-demand scan.
+
+### `ScanStatus`
+
+ScanStatus describes the progress and metadata of an on-demand scan.
+
+### `ScanListResult`
+
+ScanListResult contains previously submitted on-demand scans.
+
 ---
 
 ## API Operations
 
 | Symbol | Source | Description |
 |--------|--------|-------------|
+| `ListAlerts()` | `api/alert.go` | ListAlerts returns all active network alerts configured on the account. |
+| `GetAlert()` | `api/alert.go` | GetAlert fetches details for a single network alert by ID. |
+| `CreateAlert()` | `api/alert.go` | CreateAlert creates a new network monitoring alert for the given IPs or CIDR ranges. |
+| `DeleteAlert()` | `api/alert.go` | DeleteAlert removes an existing network monitoring alert by ID. |
 | `GetAPIInfo()` | `api/api.go` | GetAPIInfo returns account limits and subscription-related fields. |
 | `GetDomain()` | `api/dns.go` | GetDomain looks up the first page of subdomains and DNS records for a domain. |
 | `GetDomainPage()` | `api/dns.go` | GetDomainPage fetches a specific page (1-based) of DNS records for a domain. |
@@ -420,6 +530,26 @@ CountResult holds the total number of results for a search query.
 | `GetHostByIP()` | `api/host.go` | GetHostByIP fetches detailed host information for a specific IP. |
 | `GetHostByIPWithOptions()` | `api/host.go` | GetHostByIPWithOptions fetches host information for a specific IP with optional |
 | `CountHosts()` | `api/host.go` | CountHosts returns the number of results for a query without consuming query credits. |
+| `GetInternetDB()` | `api/internetdb.go` | GetInternetDB queries Shodan InternetDB for open ports, CPEs, hostnames, tags, |
+| `RequestScan()` | `api/scan.go` | RequestScan submits one or more IPs or CIDR ranges for on-demand scanning. |
+| `GetScanStatus()` | `api/scan.go` | GetScanStatus returns the current status of a previously submitted on-demand scan. |
+| `ListScans()` | `api/scan.go` | ListScans returns the list of on-demand scans previously submitted by the account. |
+
+### `ListAlerts()`
+
+ListAlerts returns all active network alerts configured on the account.
+
+### `GetAlert()`
+
+GetAlert fetches details for a single network alert by ID.
+
+### `CreateAlert()`
+
+CreateAlert creates a new network monitoring alert for the given IPs or CIDR ranges.
+
+### `DeleteAlert()`
+
+DeleteAlert removes an existing network monitoring alert by ID.
 
 ### `GetAPIInfo()`
 
@@ -475,12 +605,36 @@ CountHosts returns the number of results for a query without consuming query cre
 Optionally accepts facet specifications (e.g. "country", "country:10", "port:5")
 to include aggregations.
 
+### `GetInternetDB()`
+
+GetInternetDB queries Shodan InternetDB for open ports, CPEs, hostnames, tags,
+and known CVEs for an IP address without requiring an API key or credits.
+
+### `RequestScan()`
+
+RequestScan submits one or more IPs or CIDR ranges for on-demand scanning.
+Consumes scan credits according to the number of IPs submitted.
+
+### `GetScanStatus()`
+
+GetScanStatus returns the current status of a previously submitted on-demand scan.
+
+### `ListScans()`
+
+ListScans returns the list of on-demand scans previously submitted by the account.
+
 ---
 
 ## Other
 
 | Symbol | Source | Description |
 |--------|--------|-------------|
+| `runAlertWithIO()` | `cmd_alert.go` | _No description provided._ |
+| `runAlertList()` | `cmd_alert.go` | _No description provided._ |
+| `runAlertInfo()` | `cmd_alert.go` | _No description provided._ |
+| `runAlertCreate()` | `cmd_alert.go` | _No description provided._ |
+| `runAlertDelete()` | `cmd_alert.go` | _No description provided._ |
+| `formatAlertText()` | `cmd_alert.go` | _No description provided._ |
 | `parseBatchLookupArgs()` | `cmd_dns.go` | _No description provided._ |
 | `runResolveWithIO()` | `cmd_dns.go` | _No description provided._ |
 | `runReverseWithIO()` | `cmd_dns.go` | _No description provided._ |
@@ -488,9 +642,16 @@ to include aggregations.
 | `formatHostText()` | `cmd_host.go` | _No description provided._ |
 | `simpleFormatOptions` | `cmd_info.go` | _No description provided._ |
 | `parseSimpleFormatArgs()` | `cmd_info.go` | _No description provided._ |
+| `runInternetDBWithIO()` | `cmd_internetdb.go` | _No description provided._ |
+| `formatInternetDBText()` | `cmd_internetdb.go` | _No description provided._ |
+| `runScanWithIO()` | `cmd_scan.go` | _No description provided._ |
+| `runScanSubmit()` | `cmd_scan.go` | _No description provided._ |
+| `runScanStatus()` | `cmd_scan.go` | _No description provided._ |
+| `runScanList()` | `cmd_scan.go` | _No description provided._ |
 | `normalizeFormat()` | `format.go` | normalizeFormat validates raw against the allowed output format list. |
 | `normalizeSearchFormat()` | `format.go` | normalizeSearchFormat validates and canonicalizes supported search output formats. |
 | `splitFacetsFlag()` | `format.go` | splitFacetsFlag splits a comma-separated facets argument into trimmed non-empty entries. |
+| `formatIntSlice()` | `format.go` | formatIntSlice joins integers with commas for tabular output. |
 | `nextFlagValue()` | `format.go` | nextFlagValue advances i and returns the argument value following a CLI flag. |
 | `parseInputFlagArgs()` | `format.go` | parseInputFlagArgs parses optional --input/-input while preserving positional args. |
 | `dedupeValues()` | `format.go` | dedupeValues removes duplicate items while preserving first-seen order. |
@@ -504,7 +665,36 @@ to include aggregations.
 | `IsRetryable()` | `api/shodan.go` | IsRetryable reports whether the error represents a transient HTTP condition |
 | `sanitizeErr()` | `api/shodan.go` | sanitizeErr strips the URL (which may contain the API key) from net/http URL errors. |
 | `parseRetryAfter()` | `api/shodan.go` | parseRetryAfter parses an HTTP Retry-After header (seconds or HTTP-date). |
+| `buildAPIURL()` | `api/shodan.go` | buildAPIURL builds an authenticated Shodan API URL with key query parameter. |
 | `doJSON()` | `api/shodan.go` | doJSON performs a GET request to the Shodan API and decodes the JSON response into dst. |
+| `doPostFormJSON()` | `api/shodan.go` | doPostFormJSON submits an application/x-www-form-urlencoded POST request to the Shodan API. |
+| `doPostJSON()` | `api/shodan.go` | doPostJSON submits an application/json POST request to the Shodan API. |
+| `doDelete()` | `api/shodan.go` | doDelete performs a DELETE request to the Shodan API. |
+| `doRequestJSON()` | `api/shodan.go` | doRequestJSON executes an HTTP request, normalizes Shodan API errors, and optionally decodes JSON. |
+
+### `runAlertWithIO()`
+
+_No comment provided._
+
+### `runAlertList()`
+
+_No comment provided._
+
+### `runAlertInfo()`
+
+_No comment provided._
+
+### `runAlertCreate()`
+
+_No comment provided._
+
+### `runAlertDelete()`
+
+_No comment provided._
+
+### `formatAlertText()`
+
+_No comment provided._
 
 ### `parseBatchLookupArgs()`
 
@@ -534,6 +724,30 @@ _No comment provided._
 
 _No comment provided._
 
+### `runInternetDBWithIO()`
+
+_No comment provided._
+
+### `formatInternetDBText()`
+
+_No comment provided._
+
+### `runScanWithIO()`
+
+_No comment provided._
+
+### `runScanSubmit()`
+
+_No comment provided._
+
+### `runScanStatus()`
+
+_No comment provided._
+
+### `runScanList()`
+
+_No comment provided._
+
 ### `normalizeFormat()`
 
 normalizeFormat validates raw against the allowed output format list.
@@ -545,6 +759,10 @@ normalizeSearchFormat validates and canonicalizes supported search output format
 ### `splitFacetsFlag()`
 
 splitFacetsFlag splits a comma-separated facets argument into trimmed non-empty entries.
+
+### `formatIntSlice()`
+
+formatIntSlice joins integers with commas for tabular output.
 
 ### `nextFlagValue()`
 
@@ -601,9 +819,29 @@ sanitizeErr strips the URL (which may contain the API key) from net/http URL err
 
 parseRetryAfter parses an HTTP Retry-After header (seconds or HTTP-date).
 
+### `buildAPIURL()`
+
+buildAPIURL builds an authenticated Shodan API URL with key query parameter.
+
 ### `doJSON()`
 
 doJSON performs a GET request to the Shodan API and decodes the JSON response into dst.
+
+### `doPostFormJSON()`
+
+doPostFormJSON submits an application/x-www-form-urlencoded POST request to the Shodan API.
+
+### `doPostJSON()`
+
+doPostJSON submits an application/json POST request to the Shodan API.
+
+### `doDelete()`
+
+doDelete performs a DELETE request to the Shodan API.
+
+### `doRequestJSON()`
+
+doRequestJSON executes an HTTP request, normalizes Shodan API errors, and optionally decodes JSON.
 
 ---
 
