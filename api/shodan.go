@@ -1,6 +1,7 @@
 package shodan
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,8 +14,12 @@ import (
 	"time"
 )
 
-// BaseURL is the default Shodan API endpoint.
-const BaseURL = "https://api.shodan.io"
+const (
+	// BaseURL is the default Shodan API endpoint.
+	BaseURL = "https://api.shodan.io"
+	// InternetDBBaseURL is the default Shodan InternetDB endpoint (no API key required).
+	InternetDBBaseURL = "https://internetdb.shodan.io"
+)
 
 const (
 	defaultTimeout    = 30 * time.Second
@@ -72,6 +77,15 @@ func WithBaseURL(baseURL string) Option {
 	}
 }
 
+// WithInternetDBURL overrides the default InternetDB base URL. Primarily used in tests.
+func WithInternetDBURL(baseURL string) Option {
+	return func(c *Client) {
+		if baseURL != "" {
+			c.internetDBURL = strings.TrimRight(baseURL, "/")
+		}
+	}
+}
+
 // WithHTTPClient overrides the underlying *http.Client used for API requests.
 func WithHTTPClient(hc *http.Client) Option {
 	return func(c *Client) {
@@ -99,18 +113,20 @@ func WithUserAgent(ua string) Option {
 
 // Client holds API key and shared HTTP client config.
 type Client struct {
-	apiKey     string
-	baseURL    string
-	userAgent  string
-	httpClient *http.Client
+	apiKey        string
+	baseURL       string
+	internetDBURL string
+	userAgent     string
+	httpClient    *http.Client
 }
 
 // NewClient returns a Client with a 30 s HTTP timeout.
 func NewClient(apiKey string, opts ...Option) *Client {
 	c := &Client{
-		apiKey:    apiKey,
-		baseURL:   BaseURL,
-		userAgent: defaultUserAgent,
+		apiKey:        apiKey,
+		baseURL:       BaseURL,
+		internetDBURL: InternetDBBaseURL,
+		userAgent:     defaultUserAgent,
 		httpClient: &http.Client{
 			Timeout: defaultTimeout,
 		},
@@ -149,21 +165,68 @@ func parseRetryAfter(val string) time.Duration {
 	return 0
 }
 
-// doJSON performs a GET request to the Shodan API and decodes the JSON response into dst.
-func (s *Client) doJSON(ctx context.Context, op, path string, query url.Values, dst any) error {
+// buildAPIURL builds an authenticated Shodan API URL with key query parameter.
+func (s *Client) buildAPIURL(path string, query url.Values) string {
 	v := url.Values{}
 	for k, vals := range query {
 		v[k] = append([]string(nil), vals...)
 	}
 	v.Set("key", s.apiKey)
+	return s.baseURL + path + "?" + v.Encode()
+}
 
-	rawURL := s.baseURL + path + "?" + v.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+// doJSON performs a GET request to the Shodan API and decodes the JSON response into dst.
+func (s *Client) doJSON(ctx context.Context, op, path string, query url.Values, dst any) error {
+	return s.doRequestJSON(ctx, http.MethodGet, op, s.buildAPIURL(path, query), "", nil, dst)
+}
+
+// doPostFormJSON submits an application/x-www-form-urlencoded POST request to the Shodan API.
+func (s *Client) doPostFormJSON(ctx context.Context, op, path string, form url.Values, dst any) error {
+	encoded := form.Encode()
+	return s.doRequestJSON(
+		ctx,
+		http.MethodPost,
+		op,
+		s.buildAPIURL(path, nil),
+		"application/x-www-form-urlencoded",
+		strings.NewReader(encoded),
+		dst,
+	)
+}
+
+// doPostJSON submits an application/json POST request to the Shodan API.
+func (s *Client) doPostJSON(ctx context.Context, op, path string, payload, dst any) error {
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("%s: encode request: %w", op, err)
+	}
+	return s.doRequestJSON(
+		ctx,
+		http.MethodPost,
+		op,
+		s.buildAPIURL(path, nil),
+		"application/json",
+		bytes.NewReader(data),
+		dst,
+	)
+}
+
+// doDelete performs a DELETE request to the Shodan API.
+func (s *Client) doDelete(ctx context.Context, op, path string) error {
+	return s.doRequestJSON(ctx, http.MethodDelete, op, s.buildAPIURL(path, nil), "", nil, nil)
+}
+
+// doRequestJSON executes an HTTP request, normalizes Shodan API errors, and optionally decodes JSON.
+func (s *Client) doRequestJSON(ctx context.Context, method, op, rawURL, contentType string, body io.Reader, dst any) error {
+	req, err := http.NewRequestWithContext(ctx, method, rawURL, body)
 	if err != nil {
 		return fmt.Errorf("%s: build request: %w", op, sanitizeErr(err))
 	}
 	if s.userAgent != "" {
 		req.Header.Set("User-Agent", s.userAgent)
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 
 	res, err := s.httpClient.Do(req)
@@ -174,14 +237,19 @@ func (s *Client) doJSON(ctx context.Context, op, path string, query url.Values, 
 		_ = res.Body.Close()
 	}()
 
-	if res.StatusCode != http.StatusOK {
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		bodyBytes, _ := io.ReadAll(io.LimitReader(res.Body, maxErrorBodyBytes))
 		var errPayload struct {
-			Error string `json:"error"`
+			Error  string `json:"error"`
+			Detail string `json:"detail"`
 		}
 		msg := ""
-		if json.Unmarshal(bodyBytes, &errPayload) == nil && strings.TrimSpace(errPayload.Error) != "" {
-			msg = strings.TrimSpace(errPayload.Error)
+		if json.Unmarshal(bodyBytes, &errPayload) == nil {
+			if trimmed := strings.TrimSpace(errPayload.Error); trimmed != "" {
+				msg = trimmed
+			} else if trimmed := strings.TrimSpace(errPayload.Detail); trimmed != "" {
+				msg = trimmed
+			}
 		}
 		apiErr := &APIError{
 			StatusCode: res.StatusCode,
@@ -192,6 +260,10 @@ func (s *Client) doJSON(ctx context.Context, op, path string, query url.Values, 
 		return fmt.Errorf("%s: %w", op, apiErr)
 	}
 
+	if dst == nil {
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, maxErrorBodyBytes))
+		return nil
+	}
 	if err := json.NewDecoder(res.Body).Decode(dst); err != nil {
 		return fmt.Errorf("%s: decode response: %w", op, err)
 	}
