@@ -2,12 +2,13 @@ package shodan
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
+
+// maxDNSBatchSize caps the number of hostnames or IPs per /dns/resolve or /dns/reverse request.
+const maxDNSBatchSize = 100
 
 // DomainInfo contains DNS records and subdomains for a domain.
 type DomainInfo struct {
@@ -26,106 +27,119 @@ type DNSRecord struct {
 	LastSeen  string `json:"last_seen"`
 }
 
-// GetDomain looks up subdomains and DNS records for a domain.
+// GetDomain looks up the first page of subdomains and DNS records for a domain.
 // Requires a paid Shodan API plan; free keys return 403.
 func (s *Client) GetDomain(ctx context.Context, domain string) (*DomainInfo, error) {
-	v := url.Values{"key": {s.apiKey}}
-	rawURL := s.baseURL + "/dns/domain/" + url.PathEscape(domain) + "?" + v.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("GetDomain %s: build request: %w", domain, err)
-	}
-	res, err := s.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("GetDomain %s: %w", domain, sanitizeErr(err))
-	}
-	defer func() { _ = res.Body.Close() }()
+	return s.GetDomainPage(ctx, domain, 1)
+}
 
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GetDomain %s: shodan API error: %s", domain, res.Status)
+// GetDomainPage fetches a specific page (1-based) of DNS records for a domain.
+func (s *Client) GetDomainPage(ctx context.Context, domain string, page int) (*DomainInfo, error) {
+	v := url.Values{}
+	if page > 1 {
+		v.Set("page", strconv.Itoa(page))
 	}
 
 	var ret DomainInfo
-	if err := json.NewDecoder(res.Body).Decode(&ret); err != nil {
-		return nil, fmt.Errorf("GetDomain %s: decode response: %w", domain, err)
+	if err := s.doJSON(ctx, "GetDomain "+domain, "/dns/domain/"+url.PathEscape(domain), v, &ret); err != nil {
+		return nil, err
 	}
 	return &ret, nil
 }
 
-// ResolveHostnames resolves one or more hostnames to IP addresses.
-// Returns a map of hostname → IP string.
-func (s *Client) ResolveHostnames(ctx context.Context, hostnames ...string) (map[string]string, error) {
-	v := url.Values{}
-	v.Set("key", s.apiKey)
-	v.Set("hostnames", strings.Join(hostnames, ","))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.baseURL+"/dns/resolve?"+v.Encode(), nil)
+// GetDomainAll fetches paginated DNS records for a domain until DomainInfo.More is false
+// or maxPages is reached (maxPages <= 0 fetches all available pages).
+func (s *Client) GetDomainAll(ctx context.Context, domain string, maxPages int) (*DomainInfo, error) {
+	first, err := s.GetDomainPage(ctx, domain, 1)
 	if err != nil {
-		return nil, fmt.Errorf("ResolveHostnames: build request: %w", err)
-	}
-	res, err := s.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("ResolveHostnames: %w", sanitizeErr(err))
-	}
-	defer func() { _ = res.Body.Close() }()
-
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("ResolveHostnames: shodan API error: %s", res.Status)
+		return nil, err
 	}
 
-	var ret map[string]string
-	if err := json.NewDecoder(res.Body).Decode(&ret); err != nil {
-		return nil, fmt.Errorf("ResolveHostnames: decode response: %w", err)
+	seenSub := make(map[string]struct{}, len(first.Subdomains))
+	for _, sub := range first.Subdomains {
+		seenSub[sub] = struct{}{}
 	}
-	return ret, nil
+	seenTag := make(map[string]struct{}, len(first.Tags))
+	for _, tag := range first.Tags {
+		seenTag[tag] = struct{}{}
+	}
+
+	page := 1
+	for first.More && (maxPages <= 0 || page < maxPages) {
+		page++
+		next, err := s.GetDomainPage(ctx, domain, page)
+		if err != nil {
+			return nil, err
+		}
+		first.Data = append(first.Data, next.Data...)
+		for _, sub := range next.Subdomains {
+			if _, ok := seenSub[sub]; !ok {
+				seenSub[sub] = struct{}{}
+				first.Subdomains = append(first.Subdomains, sub)
+			}
+		}
+		for _, tag := range next.Tags {
+			if _, ok := seenTag[tag]; !ok {
+				seenTag[tag] = struct{}{}
+				first.Tags = append(first.Tags, tag)
+			}
+		}
+		first.More = next.More
+		if len(next.Data) == 0 {
+			break
+		}
+	}
+
+	return first, nil
 }
 
-// ReverseIPs performs reverse DNS lookup for one or more IP addresses.
-// Returns a map of IP → list of hostnames.
+// ResolveHostnames resolves one or more hostnames to IP addresses, automatically
+// batching requests into chunks of up to 100 hostnames.
+// Returns a map of hostname -> IP string.
+func (s *Client) ResolveHostnames(ctx context.Context, hostnames ...string) (map[string]string, error) {
+	merged := make(map[string]string, len(hostnames))
+	for start := 0; start < len(hostnames); start += maxDNSBatchSize {
+		end := min(start+maxDNSBatchSize, len(hostnames))
+		v := url.Values{}
+		v.Set("hostnames", strings.Join(hostnames[start:end], ","))
+
+		var chunk map[string]string
+		if err := s.doJSON(ctx, "ResolveHostnames", "/dns/resolve", v, &chunk); err != nil {
+			return nil, err
+		}
+		for k, val := range chunk {
+			merged[k] = val
+		}
+	}
+	return merged, nil
+}
+
+// ReverseIPs performs reverse DNS lookup for one or more IP addresses, automatically
+// batching requests into chunks of up to 100 IPs.
+// Returns a map of IP -> list of hostnames.
 func (s *Client) ReverseIPs(ctx context.Context, ips ...string) (map[string][]string, error) {
-	v := url.Values{}
-	v.Set("key", s.apiKey)
-	v.Set("ips", strings.Join(ips, ","))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.baseURL+"/dns/reverse?"+v.Encode(), nil)
-	if err != nil {
-		return nil, fmt.Errorf("ReverseIPs: build request: %w", err)
-	}
-	res, err := s.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("ReverseIPs: %w", sanitizeErr(err))
-	}
-	defer func() { _ = res.Body.Close() }()
+	merged := make(map[string][]string, len(ips))
+	for start := 0; start < len(ips); start += maxDNSBatchSize {
+		end := min(start+maxDNSBatchSize, len(ips))
+		v := url.Values{}
+		v.Set("ips", strings.Join(ips[start:end], ","))
 
-	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("ReverseIPs: shodan API error: %s", res.Status)
+		var chunk map[string][]string
+		if err := s.doJSON(ctx, "ReverseIPs", "/dns/reverse", v, &chunk); err != nil {
+			return nil, err
+		}
+		for k, val := range chunk {
+			merged[k] = val
+		}
 	}
-
-	var ret map[string][]string
-	if err := json.NewDecoder(res.Body).Decode(&ret); err != nil {
-		return nil, fmt.Errorf("ReverseIPs: decode response: %w", err)
-	}
-	return ret, nil
+	return merged, nil
 }
 
 // MyIP returns the public IP address of the caller as seen by Shodan.
 func (s *Client) MyIP(ctx context.Context) (string, error) {
-	v := url.Values{"key": {s.apiKey}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.baseURL+"/tools/myip?"+v.Encode(), nil)
-	if err != nil {
-		return "", fmt.Errorf("MyIP: build request: %w", err)
-	}
-	res, err := s.httpClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("MyIP: %w", sanitizeErr(err))
-	}
-	defer func() { _ = res.Body.Close() }()
-
-	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("MyIP: shodan API error: %s", res.Status)
-	}
-
 	var ip string
-	if err := json.NewDecoder(res.Body).Decode(&ip); err != nil {
-		return "", fmt.Errorf("MyIP: decode response: %w", err)
+	if err := s.doJSON(ctx, "MyIP", "/tools/myip", nil, &ip); err != nil {
+		return "", err
 	}
 	return ip, nil
 }

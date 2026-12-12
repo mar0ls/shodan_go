@@ -14,6 +14,8 @@ jobs:
       contents: write
 
     steps:
+      - uses: cicd-sensor/cicd-sensor-action@2b76335ff1c2dd298e983961f7a200d3fe9076c2 # v0.0.36
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-go@v5
@@ -21,23 +23,33 @@ jobs:
           go-version-file: go.mod
           cache: false
 
-      - name: Build binaries
+      - name: Build binaries and checksums
         run: |
           mkdir -p dist
-          GOOS=linux   GOARCH=amd64  go build -ldflags="-s -w" -o dist/shodan-go .
+          VERSION="${GITHUB_REF_NAME}"
+          COMMIT="${GITHUB_SHA::7}"
+          DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          LDFLAGS="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT} -X main.date=${DATE}"
+
+          GOOS=linux   GOARCH=amd64  go build -ldflags="${LDFLAGS}" -o dist/shodan-go .
           tar -czf dist/shodan-go-linux-amd64.tar.gz -C dist shodan-go && rm dist/shodan-go
 
-          GOOS=linux   GOARCH=arm64  go build -ldflags="-s -w" -o dist/shodan-go .
+          GOOS=linux   GOARCH=arm64  go build -ldflags="${LDFLAGS}" -o dist/shodan-go .
           tar -czf dist/shodan-go-linux-arm64.tar.gz -C dist shodan-go && rm dist/shodan-go
 
-          GOOS=darwin  GOARCH=amd64  go build -ldflags="-s -w" -o dist/shodan-go .
+          GOOS=darwin  GOARCH=amd64  go build -ldflags="${LDFLAGS}" -o dist/shodan-go .
           tar -czf dist/shodan-go-macos-amd64.tar.gz -C dist shodan-go && rm dist/shodan-go
 
-          GOOS=darwin  GOARCH=arm64  go build -ldflags="-s -w" -o dist/shodan-go .
+          GOOS=darwin  GOARCH=arm64  go build -ldflags="${LDFLAGS}" -o dist/shodan-go .
           tar -czf dist/shodan-go-macos-arm64.tar.gz -C dist shodan-go && rm dist/shodan-go
 
-          GOOS=windows GOARCH=amd64  go build -ldflags="-s -w" -o dist/shodan-go.exe .
-          cd dist && zip shodan-go-windows-amd64.zip shodan-go.exe && rm shodan-go.exe && cd ..
+          GOOS=windows GOARCH=amd64  go build -ldflags="${LDFLAGS}" -o dist/shodan-go.exe .
+          (cd dist && zip shodan-go-windows-amd64.zip shodan-go.exe && rm shodan-go.exe)
+
+          GOOS=windows GOARCH=arm64  go build -ldflags="${LDFLAGS}" -o dist/shodan-go.exe .
+          (cd dist && zip shodan-go-windows-arm64.zip shodan-go.exe && rm shodan-go.exe)
+
+          (cd dist && sha256sum shodan-go-* > checksums.txt)
 
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2

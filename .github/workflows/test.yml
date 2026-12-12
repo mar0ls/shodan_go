@@ -12,6 +12,8 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - uses: cicd-sensor/cicd-sensor-action@2b76335ff1c2dd298e983961f7a200d3fe9076c2 # v0.0.36
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-go@v5
@@ -38,3 +40,8 @@ jobs:
         uses: golangci/golangci-lint-action@v7
         with:
           version: v2.10.1
+
+      - name: Verify generated docs are up to date
+        run: |
+          python3 ./scripts/generate_docs.py
+          git diff --exit-code docs/DOCUMENTATION.md
