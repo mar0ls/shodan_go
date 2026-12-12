@@ -28,8 +28,8 @@ func TestConcurrentBatchReportsRootCause(t *testing.T) {
 	t.Cleanup(srv.Close)
 	c := shodan.NewClient("k", shodan.WithInternetDBURL(srv.URL))
 
-	err := runInternetDBWithIO(context.Background(), c, []string{"1.1.1.1", "2.2.2.2"},
-		strings.NewReader(""), &bytes.Buffer{}, io.Discard)
+	err := runInternetDBWithIO(context.Background(), c, []string{"1.1.1.1", "2.2.2.2"}, strings.NewReader(""), &bytes.Buffer{}, io.Discard, 0)
+
 	if err == nil || !strings.Contains(err.Error(), "401") {
 		t.Fatalf("error = %v, want the 401 root cause", err)
 	}

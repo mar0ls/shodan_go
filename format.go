@@ -182,7 +182,7 @@ func hostFieldValue(host shodan.Host, field string) string {
 	case "tags":
 		return strings.Join(host.Tags, ",")
 	case "vulns":
-		return strings.Join(host.Vulns, ",")
+		return strings.Join(host.Vulns.IDs(), ",")
 	case "timestamp":
 		return host.Timestamp
 	default:

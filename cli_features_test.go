@@ -313,7 +313,7 @@ func TestHostEnhancements(t *testing.T) {
 		})
 		var out, errBuf bytes.Buffer
 		stdin := strings.NewReader("1.1.1.1\n8.8.8.8\n")
-		err := runHostWithIO(context.Background(), c, []string{"--input", "-", "--continue-on-error", "--format", "ndjson"}, stdin, &out, &errBuf)
+		err := runHostWithIO(context.Background(), c, []string{"--input", "-", "--continue-on-error", "--format", "ndjson"}, stdin, &out, &errBuf, 0)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -607,7 +607,7 @@ func TestParsersEdgeCases(t *testing.T) {
 			_, _ = fmt.Fprint(w, `{"error":"not found"}`)
 		})
 		var out, errBuf bytes.Buffer
-		err := runHostWithIO(context.Background(), c, []string{"--input", "-", "--continue-on-error"}, strings.NewReader("1.1.1.1\n"), &out, &errBuf)
+		err := runHostWithIO(context.Background(), c, []string{"--input", "-", "--continue-on-error"}, strings.NewReader("1.1.1.1\n"), &out, &errBuf, 0)
 		if err == nil {
 			t.Fatal("expected error when all IPs fail, got nil")
 		}

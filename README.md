@@ -111,10 +111,11 @@ export SHODAN_API_KEY="your_api_key"
 
 ### Command-specific options
 
-- **`internetdb`**: `--concurrency N` (default `4`), `--continue-on-error`, `--fields` (`ip,ports,hostnames,tags,vulns,cpes`)
+- **`internetdb`**: addresses without data are skipped in batch mode; `--concurrency N` (default `4`), `--continue-on-error`, `--fields` (`ip,ports,hostnames,tags,vulns,cpes`)
 - **`host`**: `--concurrency N` (default `1`), `--history`, `--minify`, `--continue-on-error`, `--fields` (`ip_str,port,ports,transport,org,isp,asn,os,product,version,http_title,country,country_code,city,hostnames,domains,tags,vulns,timestamp`; the per-service fields `port`, `transport`, `product`, `version`, `http_title`, `timestamp` are filled by `search` only)
 - **`search`**: `--page N` (start page; resumes when combined with `--all`), `--all`, `--max-pages N`, `--facets LIST`, `--fields`, `--fail-on-empty`, `--fail-on-partial`
 - **`count`**: `--facets LIST` (e.g. `country:10,port:5`)
+- **`vulns`**: text, `tsv` and `csv` list CVE IDs; `search --format json|ndjson` also keeps Shodan's per-CVE details (`cvss`, `verified`, ...)
 - **`dns`**: `--all-records` (paginate all API pages and remove the 50-record cap), `--max-pages N` (requires `--all-records`)
 - **`scan`**: `submit [--input <file\|->] <ip\|cidr> [...]`, `status <id>`, `list`
 - **`alert`**: `list`, `info <id>`, `create --name <name> [--expires <sec>] [--input <file\|->] <ip\|cidr> [...]`, `delete <id>`
@@ -175,10 +176,11 @@ PowerShell, Makefile) live in [docs/RECIPES.md](docs/RECIPES.md).
 
 ## Error handling and retries
 
-In `--all` mode the CLI applies these safeguards between pages:
+`search`, `host`, and `internetdb` retry transient failures; `--all` adds safeguards between pages:
 
 - **Rate-limit delay:** 1-second context-aware pause between page requests.
-- **Smart retries with backoff:** transient errors (`429 Too Many Requests`, `5xx`, and network failures) get up to 3 attempts (waiting 2 s, then 4 s, or longer if `Retry-After` asks for it). Permanent errors (`400`, `401`, `403`, `404`) fail fast without wasted retries.
+- **Smart retries with backoff:** transient errors (`429 Too Many Requests`, `5xx`, and network failures) get up to 3 attempts (waiting 2 s, then 4 s, or longer if `Retry-After` asks for it). Permanent errors (`400`, `401`, `403`, `404`) fail fast. `scan submit` and `alert create` are never retried, so they cannot spend credits or create alerts twice.
+- **Addresses without data:** in batch mode `internetdb` reports them on `stderr` and carries on.
 - **Partial results preserved:** if a later page fails or you press `Ctrl+C`, pages fetched so far are still printed and saved to `--out`.
 - **Resume support:** on failure or interruption, re-run with `--page N --all` to resume from page `N`.
 
@@ -263,9 +265,10 @@ Test coverage is above 80% for the CLI and above 90% for the `api` package.
 ├── scripts/             # Build and docs-generation helpers
 ├── main.go              # CLI entrypoint, usage, signal handling
 ├── flags.go             # Shared command-flag parser
+├── retry.go             # Retry policy for read requests
 ├── format.go            # Output formatters, input parsing, path validation, context sleep
 ├── cmd_host.go          # host command
-├── cmd_search.go        # search command & retry logic
+├── cmd_search.go        # search command
 ├── cmd_count.go         # count command
 ├── cmd_dns.go           # dns, resolve, reverse commands
 ├── cmd_info.go          # info, myip, version helpers

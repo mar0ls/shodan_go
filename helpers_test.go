@@ -27,12 +27,12 @@ func runReverse(ctx context.Context, s *shodan.Client, args []string, w io.Write
 
 // runHost fetches and prints details for one IP or many via --input.
 func runHost(ctx context.Context, s *shodan.Client, args []string, w io.Writer) error {
-	return runHostWithIO(ctx, s, args, os.Stdin, w, os.Stderr)
+	return runHostWithIO(ctx, s, args, os.Stdin, w, os.Stderr, 0)
 }
 
 // runInternetDB queries Shodan InternetDB for one or more IPs without requiring an API key.
 func runInternetDB(ctx context.Context, s *shodan.Client, args []string, w io.Writer) error {
-	return runInternetDBWithIO(ctx, s, args, os.Stdin, w, os.Stderr)
+	return runInternetDBWithIO(ctx, s, args, os.Stdin, w, os.Stderr, 0)
 }
 
 // runScan dispatches on-demand scan subcommands: submit, status, list.

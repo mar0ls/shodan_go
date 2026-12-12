@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	shodan "github.com/mar0ls/shodan_go/api"
 )
@@ -43,7 +44,7 @@ func parseHostArgs(args []string) (hostOptions, error) {
 }
 
 // runHostWithIO fetches and prints details for one IP or many via --input.
-func runHostWithIO(ctx context.Context, s *shodan.Client, args []string, stdin io.Reader, w, errW io.Writer) error {
+func runHostWithIO(ctx context.Context, s *shodan.Client, args []string, stdin io.Reader, w, errW io.Writer, retryBase time.Duration) error {
 	opts, err := parseHostArgs(args)
 	if err != nil {
 		return err
@@ -84,7 +85,9 @@ func runHostWithIO(ctx context.Context, s *shodan.Client, args []string, stdin i
 
 	continueOnErr := opts.ContinueOnError && batchMode
 	results, errs := runConcurrent(ctx, ips, opts.Concurrency, continueOnErr, func(callCtx context.Context, ip string) (*shodan.Host, error) {
-		return s.GetHostByIPWithOptions(callCtx, ip, apiOpts)
+		return withRetry(callCtx, ip, retryBase, func(c context.Context) (*shodan.Host, error) {
+			return s.GetHostByIPWithOptions(c, ip, apiOpts)
+		})
 	})
 
 	if !continueOnErr {
@@ -188,7 +191,7 @@ func formatHostText(w io.Writer, host *shodan.Host) {
 		printLine(w, "Tags:    %s", strings.Join(host.Tags, ", "))
 	}
 	if len(host.Vulns) > 0 {
-		printLine(w, "Vulns:   %s", strings.Join(host.Vulns, ", "))
+		printLine(w, "Vulns:   %s", strings.Join(host.Vulns.IDs(), ", "))
 	}
 	printLine(w, "Ports:   %v", host.Ports)
 }

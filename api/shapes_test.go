@@ -31,7 +31,7 @@ func TestSearchHostsDecodesBannerVulnsObject(t *testing.T) {
 		t.Fatalf("SearchHosts() error = %v", err)
 	}
 	want := []string{"CVE-2019-1", "CVE-2021-2"}
-	if got := []string(res.Matches[0].Vulns); !slices.Equal(got, want) {
+	if got := res.Matches[0].Vulns.IDs(); !slices.Equal(got, want) {
 		t.Fatalf("Vulns = %v, want %v", got, want)
 	}
 }

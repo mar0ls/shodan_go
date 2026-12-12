@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -17,8 +16,8 @@ import (
 )
 
 const (
-	maxRetries     = 3               // maximum number of retry attempts per page fetch
-	retryBaseDelay = 2 * time.Second // base wait between retries; multiplied by attempt number
+	maxRetries     = 3               // maximum number of attempts per read request
+	retryBaseDelay = 2 * time.Second // base wait between attempts; multiplied by attempt number
 	resultsPerPage = 100             // Shodan returns at most 100 results per page
 	pagePauseDelay = 1 * time.Second // delay between pages in --all mode to avoid rate limiting
 )
@@ -80,44 +79,20 @@ func parseSearchArgs(args []string) (searchOptions, error) {
 	return opts, nil
 }
 
-// fetchPageWithRetry fetches a single search page, retrying transient failures up to maxRetries times.
-// Non-retryable API errors (4xx except 429) and canceled contexts fail immediately.
-// baseDelay is multiplied by the attempt number between retries; pass 0 to skip sleeping (tests).
-func fetchPageWithRetry(ctx context.Context, s *shodan.Client, query string, page int, baseDelay time.Duration) (*shodan.SearchResult, error) {
-	var (
-		r   *shodan.SearchResult
-		err error
-	)
-	for attempt := 1; attempt <= maxRetries; attempt++ {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, fmt.Errorf("page %d: %w", page, ctxErr)
-		}
-		r, err = s.SearchHosts(ctx, query, page)
-		if err == nil {
-			return r, nil
-		}
-		if !shodan.IsRetryableError(err) || ctx.Err() != nil {
-			return nil, fmt.Errorf("page %d: %w", page, err)
-		}
-		log.Printf("page %d attempt %d failed: %v", page, attempt, err)
-		if attempt < maxRetries && baseDelay > 0 {
-			wait := time.Duration(attempt) * baseDelay
-			var apiErr *shodan.APIError
-			if errors.As(err, &apiErr) && apiErr.RetryAfter > wait {
-				wait = apiErr.RetryAfter
-			}
-			log.Printf("retrying in %v...", wait)
-			if sleepErr := sleepContext(ctx, wait); sleepErr != nil {
-				return nil, fmt.Errorf("page %d: %w", page, sleepErr)
-			}
-		}
+// fetchPageWithRetry fetches a single search page with the retry policy of withRetry.
+func fetchPageWithRetry(ctx context.Context, s *shodan.Client, query string, page int, baseDelay time.Duration, facets ...string) (*shodan.SearchResult, error) {
+	r, err := withRetry(ctx, fmt.Sprintf("page %d", page), baseDelay, func(callCtx context.Context) (*shodan.SearchResult, error) {
+		return s.SearchHosts(callCtx, query, page, facets...)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("page %d: %w", page, err)
 	}
-	return nil, fmt.Errorf("page %d: all %d attempts failed: %w", page, maxRetries, err)
+	return r, nil
 }
 
 // runSearch executes a paginated host search and optionally exports JSON.
 // pagePause is the delay between page fetches in --all mode (pass 0 in tests).
-// retryBase is the base delay for fetchPageWithRetry (pass 0 in tests).
+// retryBase is the base delay between retries (pass 0 in tests).
 func runSearch(ctx context.Context, s *shodan.Client, args []string, w io.Writer, pagePause, retryBase time.Duration) error {
 	opts, err := parseSearchArgs(args)
 	if err != nil {
@@ -138,7 +113,7 @@ func runSearch(ctx context.Context, s *shodan.Client, args []string, w io.Writer
 
 	startPage := opts.Page
 
-	first, err := s.SearchHosts(ctx, opts.Query, startPage, opts.Facets...)
+	first, err := fetchPageWithRetry(ctx, s, opts.Query, startPage, retryBase, opts.Facets...)
 	if err != nil {
 		return err
 	}

@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--concurrency N` worker pool for batch `host` and `internetdb` lookups (preserving input order).
 - `--format csv` and `--fields` custom column selection on `search`, `host`, and `internetdb`.
 - Consistent `--format` and `--out` support across `host`, `count`, `dns`, `resolve`, `reverse`, `info`, and `myip`.
-- `--facets` flag on `count` and `search`, plus `Tags`, `Vulns`, `--history`, `--minify`, and `--continue-on-error` on `host`.
+- `--facets` flag on `count` and `search`, plus `Tags`, `Vulns` (with per-CVE details in `search` JSON output), `--history`, `--minify`, and `--continue-on-error` on `host`.
 - Full DNS pagination (`GetDomainPage`, `GetDomainAll`) for `dns --all-records` and `--max-pages`.
 - Automatic 100-item batching in `ResolveHostnames` and `ReverseIPs`.
 - Typed `*shodan.APIError` with Shodan error message extraction and `Retry-After` parsing, plus `WithHTTPClient`, `WithTimeout`, `WithUserAgent`, and `WithInternetDBURL` client options.
@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `csv` cells that a spreadsheet would run as a formula are prefixed with `'`.
 
 ### Fixed
+- `internetdb` batch lookups no longer stop at the first address without data.
+- `host`, `internetdb`, and the first `search` page retry `429` and `5xx` responses.
+- `--version` reports the module version for `go install` builds.
 - Fixed `host` never showing country or city (host lookups return them at the top level).
 - Fixed batch `host` and `internetdb` lookups with `--concurrency` reporting `context canceled` instead of the error that stopped them.
 - Fixed `search --page N --all` ignoring `--page N` and restarting from page 1.

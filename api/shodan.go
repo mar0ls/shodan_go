@@ -62,7 +62,10 @@ func IsRetryableError(err error) bool {
 	if errors.As(err, &apiErr) {
 		return apiErr.IsRetryable()
 	}
-	return true
+	// A response that does not match the expected shape will not change on retry.
+	var syntaxErr *json.SyntaxError
+	var typeErr *json.UnmarshalTypeError
+	return !errors.As(err, &syntaxErr) && !errors.As(err, &typeErr)
 }
 
 // Option configures a Client.

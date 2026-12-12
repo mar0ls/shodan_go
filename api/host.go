@@ -58,7 +58,7 @@ type Host struct {
 	Hash      int64           `json:"hash"`
 	CPE       []string        `json:"cpe"`
 	Tags      []string        `json:"tags,omitempty"`
-	Vulns     VulnList        `json:"vulns,omitempty"`
+	Vulns     VulnSet         `json:"vulns,omitempty"`
 	Timestamp string          `json:"timestamp"`
 	Hostnames []string        `json:"hostnames"`
 	Domains   []string        `json:"domains"`
@@ -70,23 +70,44 @@ type Host struct {
 	Ports     []int           `json:"ports"` // all open ports in host lookup
 }
 
-// VulnList holds vulnerability IDs. Host lookups return them as an array, while
-// search banners return an object keyed by ID; both forms decode into a list.
-type VulnList []string
+// VulnSet holds the vulnerabilities of a host, keyed by ID. Search banners return
+// an object with details such as "cvss" and "verified", which are kept verbatim;
+// host lookups return an array of IDs, so their details are nil.
+type VulnSet map[string]json.RawMessage
 
-// UnmarshalJSON accepts either an array of IDs or an object keyed by ID (sorted).
-func (v *VulnList) UnmarshalJSON(data []byte) error {
-	var list []string
-	if err := json.Unmarshal(data, &list); err == nil {
-		*v = list
+// IDs returns the vulnerability IDs in sorted order.
+func (v VulnSet) IDs() []string {
+	return slices.Sorted(maps.Keys(v))
+}
+
+// UnmarshalJSON accepts either an array of IDs or an object keyed by ID.
+func (v *VulnSet) UnmarshalJSON(data []byte) error {
+	var ids []string
+	if err := json.Unmarshal(data, &ids); err == nil {
+		set := make(VulnSet, len(ids))
+		for _, id := range ids {
+			set[id] = nil
+		}
+		*v = set
 		return nil
 	}
 	var byID map[string]json.RawMessage
 	if err := json.Unmarshal(data, &byID); err != nil {
 		return err
 	}
-	*v = slices.Sorted(maps.Keys(byID))
+	*v = byID
 	return nil
+}
+
+// MarshalJSON writes the shape Shodan sent: an object when details are present,
+// otherwise an array of IDs.
+func (v VulnSet) MarshalJSON() ([]byte, error) {
+	for _, details := range v {
+		if details != nil {
+			return json.Marshal(map[string]json.RawMessage(v))
+		}
+	}
+	return json.Marshal(v.IDs())
 }
 
 // HostOptions configures optional query parameters for host lookups.

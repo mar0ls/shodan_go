@@ -113,7 +113,7 @@ fmt.Println(host.IPString, host.Org)
 - All errors include operation context: `GetAPIInfo: shodan API error: 401 Unauthorized: Invalid API key`.
 - Network errors are sanitized: the API key is **never** included in error messages.
 - Search pagination uses 100 results per page; `--all` resumes from `--page N` and preserves partial results on error or `Ctrl+C`.
-- Retries only trigger on transient errors (`429`, `5xx`, network failures) and respect `Retry-After`.
+- `search`, `host`, and `internetdb` make up to 3 attempts on transient errors (`429`, `5xx`, network failures) and respect `Retry-After`; requests that change state are never retried.
 - CLI exits early when `SHODAN_API_KEY` is missing (except for `internetdb`, `--help`, and `--version`).
 - `--out` path is sanitized: absolute paths and relative paths are allowed, but upward traversal (`..`) is rejected.
 
@@ -164,6 +164,7 @@ Package shodan provides a small client for the Shodan API.
 | `runHostWithIO()` | `cmd_host.go` | runHostWithIO fetches and prints details for one IP or many via --input. |
 | `runInfo()` | `cmd_info.go` | runInfo displays Shodan API account plan, credits, and capabilities. |
 | `runMyIP()` | `cmd_info.go` | runMyIP prints the caller's public IP address. |
+| `resolveBuildInfo()` | `cmd_info.go` | resolveBuildInfo fills the values that -ldflags left unset from the module build |
 | `formatVersion()` | `cmd_info.go` | formatVersion formats build version metadata injected via -ldflags. |
 | `internetDBOptions` | `cmd_internetdb.go` | internetDBOptions stores parsed flags and targets for the internetdb command. |
 | `parseInternetDBArgs()` | `cmd_internetdb.go` | parseInternetDBArgs parses flags and target IP(s) for the internetdb command. |
@@ -172,7 +173,7 @@ Package shodan provides a small client for the Shodan API.
 | `searchOptions` | `cmd_search.go` | searchOptions stores parsed flags and query text for the search command. |
 | `searchOutput` | `cmd_search.go` | searchOutput is the JSON snapshot written to --out and --format json. |
 | `parseSearchArgs()` | `cmd_search.go` | parseSearchArgs accepts flags in any order, then treats remaining tokens as query text. |
-| `fetchPageWithRetry()` | `cmd_search.go` | fetchPageWithRetry fetches a single search page, retrying transient failures up to maxRetries times. |
+| `fetchPageWithRetry()` | `cmd_search.go` | fetchPageWithRetry fetches a single search page with the retry policy of withRetry. |
 | `runSearch()` | `cmd_search.go` | runSearch executes a paginated host search and optionally exports JSON. |
 | `flagDef` | `flags.go` | flagDef describes one command flag: a switch sets on, any other flag passes its value to set. |
 | `flagSet` | `flags.go` | flagSet maps flag names, without leading dashes, to their definitions. |
@@ -190,6 +191,7 @@ Package shodan provides a small client for the Shodan API.
 | `runConcurrent()` | `format.go` | runConcurrent executes fn across items with up to concurrency workers, preserving input order. |
 | `run()` | `main.go` | run executes the CLI given arguments, environment lookup, IO streams, and client factory. |
 | `main()` | `main.go` | main dispatches CLI commands with signal-aware cancellation. |
+| `withRetry()` | `retry.go` | withRetry runs a read request, retrying transient failures up to maxRetries attempts. |
 
 ### `runAlertWithIO()`
 
@@ -253,6 +255,11 @@ runInfo displays Shodan API account plan, credits, and capabilities.
 
 runMyIP prints the caller's public IP address.
 
+### `resolveBuildInfo()`
+
+resolveBuildInfo fills the values that -ldflags left unset from the module build
+information, so that "go install" builds report their version.
+
 ### `formatVersion()`
 
 formatVersion formats build version metadata injected via -ldflags.
@@ -287,15 +294,13 @@ parseSearchArgs accepts flags in any order, then treats remaining tokens as quer
 
 ### `fetchPageWithRetry()`
 
-fetchPageWithRetry fetches a single search page, retrying transient failures up to maxRetries times.
-Non-retryable API errors (4xx except 429) and canceled contexts fail immediately.
-baseDelay is multiplied by the attempt number between retries; pass 0 to skip sleeping (tests).
+fetchPageWithRetry fetches a single search page with the retry policy of withRetry.
 
 ### `runSearch()`
 
 runSearch executes a paginated host search and optionally exports JSON.
 pagePause is the delay between page fetches in --all mode (pass 0 in tests).
-retryBase is the base delay for fetchPageWithRetry (pass 0 in tests).
+retryBase is the base delay between retries (pass 0 in tests).
 
 ### `flagDef`
 
@@ -364,6 +369,13 @@ run executes the CLI given arguments, environment lookup, IO streams, and client
 ### `main()`
 
 main dispatches CLI commands with signal-aware cancellation.
+
+### `withRetry()`
+
+withRetry runs a read request, retrying transient failures up to maxRetries attempts.
+Non-retryable API errors (4xx except 429) and canceled contexts fail immediately.
+The wait is baseDelay times the attempt number, or Retry-After when that is longer;
+pass 0 to skip waiting (tests). Do not use it for requests that change state.
 
 ---
 
@@ -439,7 +451,7 @@ NewClient returns a Client with a 30 s HTTP timeout.
 | `HostHTTP` | `api/host.go` | HostHTTP is a small subset of HTTP metadata returned by Shodan. |
 | `Meta` | `api/host.go` | Meta stores scan metadata embedded under _shodan. |
 | `Host` | `api/host.go` | Host represents one service banner/record returned by search and lookup APIs. |
-| `VulnList` | `api/host.go` | VulnList holds vulnerability IDs. Host lookups return them as an array, while |
+| `VulnSet` | `api/host.go` | VulnSet holds the vulnerabilities of a host, keyed by ID. Search banners return |
 | `HostOptions` | `api/host.go` | HostOptions configures optional query parameters for host lookups. |
 | `FacetCount` | `api/host.go` | FacetCount represents one bucket in aggregated facet results. |
 | `SearchResult` | `api/host.go` | SearchResult is the paginated response returned by host search. |
@@ -489,10 +501,11 @@ Meta stores scan metadata embedded under _shodan.
 
 Host represents one service banner/record returned by search and lookup APIs.
 
-### `VulnList`
+### `VulnSet`
 
-VulnList holds vulnerability IDs. Host lookups return them as an array, while
-search banners return an object keyed by ID; both forms decode into a list.
+VulnSet holds the vulnerabilities of a host, keyed by ID. Search banners return
+an object with details such as "cvss" and "verified", which are kept verbatim;
+host lookups return an array of IDs, so their details are nil.
 
 ### `HostOptions`
 
@@ -681,7 +694,9 @@ ListScans returns the list of on-demand scans previously submitted by the accoun
 | `batchError()` | `format.go` | batchError returns the error that stopped a batch: the first one that is not a |
 | `init()` | `main.go` | init builds the CLI usage text using the current binary name. |
 | `mainExit()` | `main.go` | mainExit runs the CLI with signal handling and returns the process exit code. |
-| `UnmarshalJSON()` | `api/host.go` | UnmarshalJSON accepts either an array of IDs or an object keyed by ID (sorted). |
+| `IDs()` | `api/host.go` | IDs returns the vulnerability IDs in sorted order. |
+| `UnmarshalJSON()` | `api/host.go` | UnmarshalJSON accepts either an array of IDs or an object keyed by ID. |
+| `MarshalJSON()` | `api/host.go` | MarshalJSON writes the shape Shodan sent: an object when details are present, |
 | `ValueString()` | `api/host.go` | ValueString returns the facet bucket value formatted as a string. |
 | `joinFacets()` | `api/host.go` | joinFacets normalizes facet specifications (e.g. "country", "org:10") into a |
 | `Error()` | `api/shodan.go` | Error formats the HTTP status and optional Shodan error message. |
@@ -835,9 +850,18 @@ init builds the CLI usage text using the current binary name.
 
 mainExit runs the CLI with signal handling and returns the process exit code.
 
+### `IDs()`
+
+IDs returns the vulnerability IDs in sorted order.
+
 ### `UnmarshalJSON()`
 
-UnmarshalJSON accepts either an array of IDs or an object keyed by ID (sorted).
+UnmarshalJSON accepts either an array of IDs or an object keyed by ID.
+
+### `MarshalJSON()`
+
+MarshalJSON writes the shape Shodan sent: an object when details are present,
+otherwise an array of IDs.
 
 ### `ValueString()`
 

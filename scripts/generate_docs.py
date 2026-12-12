@@ -48,6 +48,8 @@ CATEGORIES = [
         ("func", "formatFacetsText"),
         ("func", "sleepContext"),
         ("func", "fetchPageWithRetry"),
+        ("func", "withRetry"),
+        ("func", "resolveBuildInfo"),
         ("func", "runInternetDBWithIO"),
         ("func", "runHostWithIO"),
         ("func", "runSearch"),
@@ -83,7 +85,7 @@ CATEGORIES = [
         ("type", "Meta"),
         ("type", "Host"),
         ("type", "FacetCount"),
-        ("type", "VulnList"),
+        ("type", "VulnSet"),
         ("type", "SearchResult"),
         ("type", "CountResult"),
         ("type", "DomainInfo"),
@@ -391,7 +393,7 @@ def render_md(package_docs: dict[str, list[str]], blocks: list[dict]):
         f.write("- All errors include operation context: `GetAPIInfo: shodan API error: 401 Unauthorized: Invalid API key`.\n")
         f.write("- Network errors are sanitized: the API key is **never** included in error messages.\n")
         f.write("- Search pagination uses 100 results per page; `--all` resumes from `--page N` and preserves partial results on error or `Ctrl+C`.\n")
-        f.write("- Retries only trigger on transient errors (`429`, `5xx`, network failures) and respect `Retry-After`.\n")
+        f.write("- `search`, `host`, and `internetdb` make up to 3 attempts on transient errors (`429`, `5xx`, network failures) and respect `Retry-After`; requests that change state are never retried.\n")
         f.write("- CLI exits early when `SHODAN_API_KEY` is missing (except for `internetdb`, `--help`, and `--version`).\n")
         f.write("- `--out` path is sanitized: absolute paths and relative paths are allowed, but upward traversal (`..`) is rejected.\n\n")
         f.write("### Security notes\n\n")

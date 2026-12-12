@@ -190,8 +190,7 @@ func TestSearchAndHostCSVFieldsAndConcurrency(t *testing.T) {
 			[]string{"--input", "-", "--concurrency", "4", "--format", "csv", "--fields", "ip_str,ports,country"},
 			stdin,
 			&out,
-			&errBuf,
-		)
+			&errBuf, 0)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -391,7 +390,7 @@ func TestAdditionalCoverageBranches(t *testing.T) {
 			Hostnames: []string{"a.example.com"},
 			Domains:   []string{"example.com"},
 			Tags:      []string{"cloud"},
-			Vulns:     []string{"CVE-2024-0001"},
+			Vulns:     shodan.VulnSet{"CVE-2024-0001": nil},
 			Timestamp: "2026-01-01",
 		}
 		for _, field := range hostAllowedFields {

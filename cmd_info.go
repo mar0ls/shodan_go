@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"runtime/debug"
 
 	shodan "github.com/mar0ls/shodan_go/api"
 )
@@ -116,6 +117,26 @@ func runMyIP(ctx context.Context, s *shodan.Client, args []string, w io.Writer) 
 		return fmt.Errorf("unsupported format: %s", opts.Format)
 	}
 	return nil
+}
+
+// resolveBuildInfo fills the values that -ldflags left unset from the module build
+// information, so that "go install" builds report their version.
+func resolveBuildInfo(version, commit, date string, info *debug.BuildInfo) (string, string, string) {
+	if version != "dev" || info == nil {
+		return version, commit, date
+	}
+	if v := info.Main.Version; v != "" && v != "(devel)" {
+		version = v
+	}
+	for _, setting := range info.Settings {
+		switch {
+		case setting.Key == "vcs.revision" && commit == "none":
+			commit = setting.Value[:min(len(setting.Value), 7)]
+		case setting.Key == "vcs.time" && date == "unknown":
+			date = setting.Value
+		}
+	}
+	return version, commit, date
 }
 
 // formatVersion formats build version metadata injected via -ldflags.

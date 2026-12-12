@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"syscall"
 	"time"
 
@@ -118,7 +119,7 @@ func run(
 	// internetdb does not require a Shodan API key.
 	if cmd == "internetdb" {
 		s := newClient(getEnv("SHODAN_API_KEY"))
-		return runInternetDBWithIO(ctx, s, cmdArgs, stdin, stdout, stderr)
+		return runInternetDBWithIO(ctx, s, cmdArgs, stdin, stdout, stderr, retryBase)
 	}
 
 	switch cmd {
@@ -136,7 +137,7 @@ func run(
 
 	switch cmd {
 	case "host":
-		return runHostWithIO(ctx, s, cmdArgs, stdin, stdout, stderr)
+		return runHostWithIO(ctx, s, cmdArgs, stdin, stdout, stderr, retryBase)
 	case "search":
 		return runSearch(ctx, s, cmdArgs, stdout, pagePause, retryBase)
 	case "count":
@@ -169,6 +170,10 @@ func main() {
 func mainExit() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	if info, ok := debug.ReadBuildInfo(); ok {
+		version, commit, date = resolveBuildInfo(version, commit, date, info)
+	}
 
 	clientFactory := func(apiKey string) *shodan.Client {
 		return shodan.NewClient(apiKey, shodan.WithUserAgent("shodan-go/"+version))

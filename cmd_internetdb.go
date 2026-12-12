@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
+	"time"
 
 	shodan "github.com/mar0ls/shodan_go/api"
 )
@@ -41,7 +44,7 @@ func parseInternetDBArgs(args []string) (internetDBOptions, error) {
 }
 
 // runInternetDBWithIO queries Shodan InternetDB for one or more IPs without an API key.
-func runInternetDBWithIO(ctx context.Context, s *shodan.Client, args []string, stdin io.Reader, w, errW io.Writer) error {
+func runInternetDBWithIO(ctx context.Context, s *shodan.Client, args []string, stdin io.Reader, w, errW io.Writer, retryBase time.Duration) error {
 	opts, err := parseInternetDBArgs(args)
 	if err != nil {
 		return err
@@ -68,7 +71,14 @@ func runInternetDBWithIO(ctx context.Context, s *shodan.Client, args []string, s
 	batchMode := opts.Input != "" || len(ips) > 1
 	continueOnErr := opts.ContinueOnError && batchMode
 	results, errs := runConcurrent(ctx, ips, opts.Concurrency, continueOnErr, func(callCtx context.Context, ip string) (*shodan.InternetDBHost, error) {
-		return s.GetInternetDB(callCtx, ip)
+		host, err := withRetry(callCtx, ip, retryBase, func(c context.Context) (*shodan.InternetDBHost, error) {
+			return s.GetInternetDB(c, ip)
+		})
+		var apiErr *shodan.APIError
+		if batchMode && errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
+			return nil, nil // InternetDB has no record for this address.
+		}
+		return host, err
 	})
 
 	if !continueOnErr {
@@ -85,9 +95,11 @@ func runInternetDBWithIO(ctx context.Context, s *shodan.Client, args []string, s
 			printLine(errW, "warning: %v", errs[i])
 			continue
 		}
-		if results[i] != nil {
-			hosts = append(hosts, results[i])
+		if results[i] == nil {
+			printLine(errW, "warning: no InternetDB data for %s", ips[i])
+			continue
 		}
+		hosts = append(hosts, results[i])
 	}
 
 	if len(hosts) == 0 && lastErr != nil {
