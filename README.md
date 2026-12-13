@@ -9,6 +9,8 @@
 
 A fast, zero-dependency command-line interface and Go client for the Shodan API.
 
+![shodan_go demo: --help, internetdb lookup, and tabular output](docs/assets/demo.gif)
+
 ## Overview
 
 `shodan_go` exposes common Shodan endpoints through a single binary (and an importable Go client at `github.com/mar0ls/shodan_go/api`):
